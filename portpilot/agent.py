@@ -1,9 +1,8 @@
 """AI patch stage: when the fix catalogue has nothing left to try, ask a language model for a source patch.
 
 The model sees the project's own compiler errors and the upstream source lines around them, never QNX SDP files:
-diagnostics that point into the SDP are dropped before the prompt is built. Its answer must be a unified diff. The diff is
-applied to the upstream copy on the build host and kept only if the rebuild gets further (it passes, or the error count
-falls); otherwise it is reverted. Accepted patches still have to pass the project's own tests on the QNX target.
+diagnostics that point into the SDP are dropped before the prompt is built. Its answer must be a unified diff. A diff that
+advances the build is kept as a build candidate; a diff that does not is reverted. Target triage is a separate decision.
 
 Backends (PORTPILOT_LLM): claude-cli (default; the local Claude Code CLI in print mode with no tools, model
 PORTPILOT_LLM_MODEL, optional PORTPILOT_LLM_EFFORT) or openai
@@ -27,17 +26,15 @@ MAX_ERRORS = 8
 CONTEXT = 12
 WHOLE_FILE = 200   # files this short go into the prompt whole, so a rewrite is possible
 
-QNX_FACTS = """Target: QNX Neutrino 8.0 (POSIX, BSD-derived socket API in libsocket, GCC 12.2 via qcc, C++ library libc++).
-Things QNX 8.0 does not have: epoll, inotify, eventfd, signalfd, timerfd, <sys/sysctl.h>, <sys/prctl.h>, <execinfo.h>,
-<sys/random.h>/getrandom (use arc4random_buf or /dev/random), sched_getaffinity, Linux /proc layout.
-Things QNX keeps in libc: pthread, rt, dl, util functions. The compiler defines __QNX__ and __QNXNTO__.
-Directory descriptors: open a directory that is passed as dirfd to the *at() functions (openat, fstatat, unlinkat,
-mkdirat, ...) with O_DIRECTORY, or those calls report ENOTDIR; query fstatvfs()/fpathconf() for a directory through
-a descriptor opened with O_RDONLY, e.g. openat(dirfd, ".", O_RDONLY), not through the O_DIRECTORY one.
-Networking: QNX 8.0 replaced the io-pkt stack of QNX 7 with io-sock, which is based on FreeBSD. io-pkt interfaces such
-as <sys/dcmd_io-net.h>, <net/ifdrvcom.h>, devctl(SIOCGDRVCOM) and nic_stats_t are gone; per-interface counters come
-from getifaddrs(): AF_LINK entries carry a struct if_data in ifa_data (ifi_ipackets, ifi_opackets, ifi_ibytes,
-ifi_obytes). Code written for QNX 7 must be rewritten against these, not just have its includes guarded."""
+QNX_FACTS = """Porting notes for this build: QNX SDP 8.0, qcc (GCC 12.2), libc++.
+Use -D_QNX_SOURCE for the POSIX and BSD declarations needed by the project and -lsocket for socket references.
+When a diagnostic points to a Linux-specific header or event API, look for the project's existing portable backend,
+such as poll or select. Remove unnecessary link flags when the project's symbols already resolve in its libc link.
+Use __QNX__ to scope a source change intended for this port.
+The libarchive port opens directories with O_DIRECTORY for the *at() calls. Its filesystem-query wrappers can open
+a separate O_RDONLY descriptor for the same directory to use with fstatvfs() and fpathconf().
+For Cyclone DDS, the port uses the io-sock path: its getifaddrs() code selects AF_LINK entries for interface counters
+instead of using the project's older io-pkt devctl path."""
 
 PROMPT = """You are porting the open-source project {name} ({ref}) to QNX 8.0. The build still fails after these
 QNX fixes were applied: {applied}.
@@ -46,10 +43,9 @@ QNX fixes were applied: {applied}.
 
 {errors}
 
-Reply with one unified diff in git format (a/ and b/ prefixes, paths relative to the project root) and nothing else.
+Reply with one unified diff in git format (a/ and b/ prefixes, paths relative to the project root), or UNFIXABLE.
 Make the smallest change that lets this code build and behave correctly on QNX. Guard QNX-only code with
-#if defined(__QNX__) so other platforms are unaffected. Do not touch tests to make them pass and do not delete features
-unless QNX cannot support them, in which case disable them only on QNX."""
+#if defined(__QNX__) so other platforms are unaffected. Keep features, tests and expected results intact."""
 
 
 SYSTEM = ("You are a porting engineer answering one request. You cannot run commands, open files or browse; everything "
@@ -104,7 +100,7 @@ def failed_external_steps(log):
 
 
 def missing_libraries(log):
-    """Libraries the link line asks for that neither QNX nor the installed ports provide."""
+    """Libraries the linker could not locate in this build."""
     return sorted(set(MISSING_LIB.findall(log)))[:10]
 
 
@@ -124,7 +120,7 @@ def build_prompt(name, ref, applied, errors, snippets, symbols, symbol_notes="",
         parts.append("Where those symbols are defined, and the build-file lines that mention the defining files:\n"
                      + symbol_notes)
     if libraries:
-        parts.append("Libraries missing at link time (not part of QNX 8.0 and not installed for this build): "
+        parts.append("Libraries missing at link time in this build: "
                      + ", ".join(f"-l{n}" for n in libraries))
     if library_notes:
         parts.append("Build-file lines that mention those libraries:\n" + library_notes)

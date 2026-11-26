@@ -110,8 +110,8 @@ def plan_library(name, cpu, bundle, work, cap=DEFAULT_TIMEOUT, only=None):
     def rel_target(path):
         return remap(_fwd(path))[len("/tests/"):]
 
-    # On a Windows host CMake cannot create the SONAME links (libjson-c.so.5 -> libjson-c.so.5.5.0) and leaves empty
-    # files; stage the real library under every name instead.
+    # If the Windows build has empty SONAME placeholders (e.g. libjson-c.so.5), stage the versioned library
+    # under each name needed by the tests.
     libs = [f for f in _walk(build) if SHARED_LIB.search(f)]
     for f in libs:
         real = f
@@ -258,9 +258,8 @@ def _is_elf(path):
 
 
 def add_runtime_libs(bundle, cpu, work=""):
-    """Shared libraries the staged programs need from the SDP's usr/lib (a default mkqnximage image lacks some, such
-    as libcharset.so.1) or from ports installed with --install (e.g. libcheck.so.0). They go to /tests/sdp-lib and
-    /tests/port-lib on the test disk only; nothing from the SDP is published."""
+    """Stage the libraries these programs need from the SDP's usr/lib or from installed ports (e.g. libcheck.so.0).
+    They go to /tests/sdp-lib and /tests/port-lib on the test disk only; nothing from the SDP is published."""
     var = "aarch64le" if cpu.startswith("aarch64") else cpu
     tool = "aarch64" if cpu.startswith("aarch64") else cpu
     sdp_lib = os.path.join(os.environ.get("QNX_TARGET", ""), var, "usr", "lib")

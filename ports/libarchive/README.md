@@ -21,7 +21,7 @@ Failures and timeouts:
 
 ## Changes
 
-- linker launcher: object list to ld in its own response file (Windows command-line limit)
+- linker launcher: pass the object list to ld in its own response file
 - test triage round 1 (claude-opus-5-5): kept, recorded PASS 816 → 860
 - test triage round 2 (claude-opus-5-5): UNFIXABLE
 

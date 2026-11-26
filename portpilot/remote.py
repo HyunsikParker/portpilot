@@ -269,8 +269,7 @@ def catalogue_step(name, cpu, log, rec, cflags, ldflags, cmake_args):
     if fixes.needs_link_response_file(log) and not any("LINKER_LAUNCHER" in a for a in cmake_args):
         launcher = f"{HOST.python};{push_compat_header('portpilot_link_launcher.py')}"
         cmake_args = list(cmake_args) + [f"-DCMAKE_C_LINKER_LAUNCHER={launcher}", f"-DCMAKE_CXX_LINKER_LAUNCHER={launcher}"]
-        rec.setdefault("patches", []).append("linker launcher: object list to ld in its own response file "
-                                             "(Windows command-line limit)")
+        rec.setdefault("patches", []).append("linker launcher: pass the object list to ld in its own response file")
         changed = True
     if fixes.needs_pkg_config(log) and not any("PKG_CONFIG_EXECUTABLE" in a for a in cmake_args):
         # answer pkg-config queries from the .pc files of ports installed with --install
@@ -286,7 +285,7 @@ def catalogue_step(name, cpu, log, rec, cflags, ldflags, cmake_args):
         stub_dir = make_stub_libs(cpu, stubs)
         if f"-L{stub_dir}" not in new_l:
             new_l = new_l + [f"-L{stub_dir}"]
-        rec.setdefault("patches", []).append(f"empty stub archives for -l{', -l'.join(stubs)} (functions are in QNX libc)")
+        rec.setdefault("patches", []).append(f"empty stub archives for -l{', -l'.join(stubs)}; required symbols still link normally")
     net = fixes.netinet_files(log)
     if net:
         add_include(net, "netinet/in.h")

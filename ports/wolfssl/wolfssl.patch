@@ -6,10 +6,10 @@ index bc685b7..85b598e 100644
   */
  
  #ifndef NO_FILESYSTEM
-+/* When cross-compiling for QNX the configure-time absolute source/build
-+ * directories belong to the build host and do not exist on the target.
-+ * The tests are run from the wolfSSL home dir on the target, so use
-+ * paths relative to the current working directory. */
++/* Run these tests from the staged wolfSSL home directory.
++ * Resolve their source and build paths relative to that working
++ * directory rather than carrying the host's absolute paths into
++ * the target binary. */
 +#if !defined(CERT_REL_PREFIX) && \
 +    (defined(__QNX__) || defined(__QNXNTO__))
 +    #define CERT_REL_PREFIX "./"

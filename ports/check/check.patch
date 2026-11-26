@@ -8,9 +8,9 @@ index ea63a5e..a22053f 100644
  
 -#ifdef STRUCT_ITIMERSPEC_DEFINITION_MISSING
 +/*
-+ * QNX always provides struct itimerspec in <time.h>; the configure probe
-+ * can report it missing, so never redefine it there (doing so also makes
-+ * the timer_settime() prototype below conflict with the system one).
++ * This port uses the itimerspec declaration from <time.h>.
++ * Leave out Check's replacement so it uses the same type in the
++ * timer_settime() declaration below.
 + */
 +#if defined(STRUCT_ITIMERSPEC_DEFINITION_MISSING) && !defined(__QNX__)
  /* 

@@ -23,8 +23,8 @@ index 2959f86..3793094 100644
 -add_compile_definitions(CODEGEN1_DIR="${CMAKE_CURRENT_BINARY_DIR}/testcodes/embedded1/")
 -add_compile_definitions(CODEGEN2_DIR="${CMAKE_CURRENT_BINARY_DIR}/testcodes/embedded2/")
 +if(CMAKE_CROSSCOMPILING)
-+  # The build-host binary directory does not exist on the target, so the
-+  # codegen output goes to a directory relative to the test's working directory.
++  # Use a path relative to the test working directory for codegen output
++  # when running the staged tests on the target.
 +  set(OSQP_TEST_CODEGEN_BASE "testcodes/")
 +else()
 +  set(OSQP_TEST_CODEGEN_BASE "${CMAKE_CURRENT_BINARY_DIR}/testcodes/")

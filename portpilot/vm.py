@@ -3,7 +3,7 @@
 The image carries PortPilot's snippets from vm/: post_start.custom mounts a second disk (/dev/hd1) on /tests at the end of
 startup, runs /tests/run.sh and shuts down (target.py writes that disk for each run); passwd_file.custom and
 group_file.custom add the unprivileged user 'nobody' that some test suites expect.
-usage: python -m portpilot.vm build [--arch x86_64]      (re-run after changing the boot hook; takes a minute)
+usage: python -m portpilot.vm build [--arch x86_64]      (re-run after changing the boot hook)
 """
 import argparse
 from pathlib import Path

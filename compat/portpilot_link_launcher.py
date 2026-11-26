@@ -1,9 +1,7 @@
 """CMake linker launcher for Windows hosts: hand the object list to ld in its own response file.
 
-qcc expands '@file' arguments itself and then starts ld with every object on the command line, so a link with hundreds
-of objects passes the 32 KiB Windows limit and fails as "spawn of ...-ld failed: No such file or directory". This
-launcher rewrites each CMake response file argument into '-Wl,@<objects>', which qcc passes to ld unexpanded, and keeps
-libraries and other flags on the qcc command line in their original order.
+The launcher handles a link diagnostic seen in this Windows build by writing the object list to a response file for
+ld. It forwards that file using '-Wl,@<objects>' and keeps libraries and other flags in their original order.
 usage (set by PortPilot): CMAKE_<LANG>_LINKER_LAUNCHER=<python>;<this file>
 """
 import os

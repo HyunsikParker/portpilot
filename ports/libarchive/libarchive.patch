@@ -8,11 +8,11 @@ index fe8d06a..ac014f7 100644
  
 +#if defined(__QNXNTO__) && defined(O_DIRECTORY)
 +/*
-+ * On QNX the *at() functions fail with ENOTDIR when the directory
-+ * descriptor was opened without O_DIRECTORY.  Conversely, fstatvfs()
-+ * and fpathconf() do not work on an O_DIRECTORY descriptor.  Open
-+ * directories with O_DIRECTORY, and query filesystem properties
-+ * through a plain O_RDONLY descriptor of the same directory.
++ * This port opens directories with O_DIRECTORY for openat(), fstatat()
++ * and other *at() calls.  The fstatvfs() and fpathconf() wrappers can
++ * use a separate O_RDONLY descriptor for the same directory.
++ * Keep the directory handle for relative operations separate from
++ * the descriptor used for filesystem queries.
 + */
 +#ifdef HAVE_SYS_STATVFS_H
 +#include <sys/statvfs.h>

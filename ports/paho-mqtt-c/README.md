@@ -11,7 +11,7 @@ Upstream: https://github.com/eclipse-paho/paho.mqtt.c.git
 ## Changes
 
 - force-include PortPilot endian helpers (htobe32, be32toh, ...)
-- empty stub archives for -lpthread (functions are in QNX libc)
+- empty stub archives for -lpthread; required symbols still link normally
 
 ## Reproduce
 

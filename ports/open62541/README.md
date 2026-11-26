@@ -34,7 +34,7 @@ Failures and timeouts:
 
 - replayed open62541.patch
 - force-include project queue header open62541_queue.h
-- empty stub archives for -lpthread, -lrt (functions are in QNX libc)
+- empty stub archives for -lpthread, -lrt; required symbols still link normally
 - sockets
 - AI patch round 1 (claude-opus-5-5): tests/CMakeLists.txt - build candidate
 

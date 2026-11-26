@@ -27,7 +27,7 @@
    "fixes": [
     "replayed open62541.patch",
     "force-include project queue header open62541_queue.h",
-    "empty stub archives for -lpthread, -lrt (functions are in QNX libc)",
+    "empty stub archives for -lpthread, -lrt; required symbols still link normally",
     "sockets"
    ]
   },
@@ -50,7 +50,7 @@
    "fixes": [
     "replayed open62541.patch",
     "force-include project queue header open62541_queue.h",
-    "empty stub archives for -lpthread, -lrt (functions are in QNX libc)",
+    "empty stub archives for -lpthread, -lrt; required symbols still link normally",
     "sockets"
    ]
   }

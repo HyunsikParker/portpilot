@@ -19,14 +19,14 @@ class Rule:
 RULES = [
     Rule("posix-extensions", r"implicit declaration of function '(strdup|strndup|strcasecmp|strncasecmp|usleep|"
          r"gettimeofday|fileno|setenv|unsetenv|realpath|mkstemp|posix_memalign|clock_gettime|nanosleep|getline)'",
-         cflags=("-D_QNX_SOURCE",), why="QNX hides POSIX and BSD extensions unless _QNX_SOURCE is defined"),
+         cflags=("-D_QNX_SOURCE",), why="request the POSIX and BSD function declarations used by the project"),
     Rule("posix-types", r"unknown type name '(u_int\d+_t|u_char|u_short|u_long|caddr_t)'|'(timespec|timeval)' has no member",
-         cflags=("-D_QNX_SOURCE",), why="BSD types are behind _QNX_SOURCE"),
+         cflags=("-D_QNX_SOURCE",), why="request the BSD type declarations used by the project"),
     Rule("sockets", r"undefined reference to `_*(socket|bind|connect|listen|accept|getaddrinfo|freeaddrinfo|gai_strerror|"
          r"setsockopt|getsockopt|recvfrom|sendto|inet_\w+|gethostbyname|getnameinfo|socketpair)'",
-         ldflags=("-lsocket",), why="BSD socket calls live in libsocket on QNX (some headers rename them to __name)"),
+         ldflags=("-lsocket",), why="link the project's socket references with libsocket"),
     Rule("regex", r"undefined reference to `(regcomp|regexec|regfree|regerror)'", ldflags=("-lregex",),
-         why="POSIX regex is a separate library on QNX"),
+         why="link the project's regular-expression references with libregex"),
     Rule("libm", r"undefined reference to `(sqrt|pow|exp|log|sin|cos|floor|ceil|fmod|lround|round)\w*'",
          ldflags=("-lm",), why="math functions are in libm"),
     Rule("pic", r"relocation R_\w+ against .* can not be used when making a shared object; recompile with -fPIC",
@@ -37,7 +37,7 @@ RULES = [
          cflags=("-DDOCTEST_CONFIG_USE_STD_HEADERS",),
          why="older doctest forward-declares std stream types, which clashes with libc++ (the QNX C++ library)"),
     Rule("werror", r"error: .* \[-Werror(=[\w-]+)?\]", cflags=("-Wno-error",),
-         why="warnings promoted to errors by upstream flags; QNX headers trigger a few that are harmless"),
+         why="turn off warnings-as-errors for this port build; warnings still appear in the log"),
 ]
 
 
@@ -55,11 +55,11 @@ def apply(rules, cflags, ldflags):
     return cflags, ldflags
 
 
-# Headers that some POSIX systems provide but QNX 8.0 does not, and the header that declares the same things on QNX.
+# Header substitutions this catalogue can apply. None leaves the source change for review.
 HEADER_SUBST = {
     "sys/errno.h": "errno.h",
-    "sys/sysctl.h": None,      # no equivalent; needs a code change, reported for review
-    "sys/epoll.h": None,       # QNX has no epoll; the project's poll/kqueue-free path must be selected
+    "sys/sysctl.h": None,      # review how the project queries system settings
+    "sys/epoll.h": None,       # select an existing portable event backend if the project provides one
 }
 MISSING_HEADER = re.compile(r"^(?P<file>(?:[A-Za-z]:)?[^:\n]+?):\d+:\d+: fatal error: (?P<hdr>[\w/.+-]+): No such file", re.M)
 
@@ -75,7 +75,7 @@ def header_patches(log):
     return out
 
 
-# BSD <sys/queue.h> list macros are absent on QNX. Many projects ship their own copy for other platforms; force-include it.
+# If the project ships its own queue macros, force-include that header for these diagnostics.
 QUEUE_MACROS = re.compile(r"(expected specifier-qualifier-list before|unknown type name) '(LIST_ENTRY|LIST_HEAD|TAILQ_ENTRY|"
                           r"TAILQ_HEAD|SLIST_ENTRY|SLIST_HEAD|STAILQ_ENTRY|STAILQ_HEAD)'|implicit declaration of function "
                           r"'(LIST_\w+|TAILQ_\w+|SLIST_\w+|STAILQ_\w+)'")
@@ -98,9 +98,8 @@ def netinet_files(log):
     return out
 
 
-# QNX keeps pthread, rt, dl and util functions in libc, so there is no separate library to link; upstream build files
-# that add -lpthread / -lrt / -ldl / -lutil fail at link time. An empty archive of that name in a porting-layer directory
-# satisfies the linker without editing upstream build files.
+# For these missing link inputs, stage an empty archive under the requested name. Needed symbols still have to
+# resolve through the remaining libraries on the link line.
 NO_SUCH_LIB = re.compile(r"cannot find -l(pthread|rt|dl|util|anl|resolv)\b")
 
 
@@ -108,14 +107,13 @@ def stub_libraries(log):
     return sorted(set(NO_SUCH_LIB.findall(log)))
 
 
-# Byte-order helpers from <endian.h> that QNX does not provide under these names.
+# Supply PortPilot's byte-order compatibility header when the project reports these unresolved helpers.
 ENDIAN_FUNCS = re.compile(r"(undefined reference to `|implicit declaration of function ')(htobe|htole|be|le)(16|32|64)(toh)?")
 # CMake 4 refuses projects that still declare cmake_minimum_required below 3.5.
 OLD_CMAKE_POLICY = re.compile(r"Compatibility with CMake < 3\.5 has been removed from CMake")
 
 
-# qcc expands CMake's link response file and spawns ld with the whole object list; past the 32 KiB Windows command-line
-# limit the spawn fails with a misleading "No such file or directory". Handing the response file to ld itself avoids it.
+# For this link diagnostic on a Windows build, pass the object list directly to ld in a response file.
 LONG_LINK = re.compile(r"spawn of \S+-ld(\.exe)? failed: No such file or directory")
 
 
