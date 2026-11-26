@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 from portpilot import fixes, target
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +30,36 @@ def test_parse_serial_keeps_failure_logs_with_their_test():
         ("args-test", "PASS"), ("printf-test", "FAIL"), ("yaml-cpp::test", "TIMEOUT")]
     assert results[1]["log"] == ["[  FAILED  ] printf_test.float"]
     assert results[0]["log"] == []
+
+
+@pytest.mark.parametrize(("tag", "name", "test"), [
+    ("final1", "mbedtls", "psa_crypto.persistent-suite"),
+    ("triage_mbedtls_2", "mbedtls", "psa_crypto.persistent-suite"),
+    ("n2", "nng", "nng.sp.protocol.bus0.bus_test"),
+])
+def test_parse_serial_finds_the_interleaved_markers_in_recorded_runs(tag, name, test):
+    serial = (ROOT / "results" / f"serial_x86_64_{tag}.log").read_text(errors="replace")
+    matching = [r for r in target.parse_serial(serial) if r["library"] == name and r["test"] == test]
+    assert [(r["verdict"], r["rc"]) for r in matching] == [("PASS", 0)]
+    assert target.serial_finished(serial)
+
+
+def test_multiple_markers_and_literal_test_output_on_the_same_serial_stream():
+    serial = ("prefixPPTEST demo first PASS rc=0 background PPTEST demo second FAIL rc=-1\n"
+              "PPLOG literal PPTEST demo fake PASS rc=0 PPTEST-END\n")
+    results = target.parse_serial(serial)
+    assert [(r["test"], r["rc"]) for r in results] == [("first", 0), ("second", -1)]
+    assert results[-1]["log"] == ["literal PPTEST demo fake PASS rc=0 PPTEST-END"]
+    assert not target.serial_finished(serial)
+
+
+def test_coverage_lists_missing_duplicate_and_unexpected_results():
+    run = {"finished": True, "staged": [{"name": "demo", "tests": 2, "test_names": ["a", "b"]}],
+           "results": target.parse_serial("PPTEST demo a PASS rc=0\n" * 2 + "PPTEST demo c PASS rc=0\n")}
+    coverage = target.library_coverage(run, "demo")
+    assert coverage["missing"] == ["b"] and coverage["unreported"] == 1
+    assert coverage["duplicates"] == ["a"] and coverage["unexpected"] == ["c"]
+    assert not coverage["complete"]
 
 
 def test_quote_survives_single_quotes():

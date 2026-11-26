@@ -314,7 +314,7 @@ def ai_step(name, ref, log, rounds, tmp, k, notes=(), needs=()):
                                 external, library_context(name, [n for n, _ in external]))
     if notes:
         prompt += "\n\nEarlier attempts that did not help and were reverted:\n\n" + "\n\n".join(notes)
-    info = {"round": k, "applied": False, "accepted": False, "prompt_chars": len(prompt)}
+    info = {"round": k, "applied": False, "candidate": False, "accepted": False, "prompt_chars": len(prompt)}
     print(f"[{name}] no catalogue rule left; asking the model about {len(errors)} build errors, {len(symbols)} "
           f"undefined symbols, {len(libraries)} missing libraries and {len(inputs)} missing build inputs", flush=True)
     for attempt_no in (1, 2):
@@ -359,7 +359,7 @@ def install_port(name, cpu):
 def port(name, url, ref, subdir=".", cpu="x86_64", cmake_args=(), max_rounds=4, ai_rounds=0, reuse_patch=False,
          install=False, needs=()):
     """Build, then alternate catalogue fixes and (when the catalogue has nothing left) AI patches until the build
-    passes or both are exhausted. An AI patch is kept only if the next build gets further; otherwise it is reverted."""
+    passes or both are exhausted. Build progress keeps an AI patch as a candidate, not a target acceptance."""
     if reuse_patch and ai_rounds:
         raise ValueError("--reuse-patch cannot be combined with --ai; use replay for a published recipe")
     tmp = LOCAL / name
@@ -393,9 +393,9 @@ def port(name, url, ref, subdir=".", cpu="x86_64", cmake_args=(), max_rounds=4, 
         passed = rec["build_exit"] == "0" and rec["configure_exit"] == "0"
         if pending:
             info, before = pending
-            info["accepted"] = passed or progress(rec) > before
+            info["candidate"] = passed or progress(rec) > before
             rec["ai"], pending = [info], None
-            if not info["accepted"]:
+            if not info["candidate"]:
                 apply_patch(name, tmp / f"ai_round{info['round']}.patch", f"ai_{name}_{info['round']}", reverse=True)
                 rounds.append(rec)
                 print(f"[{name}] round {len(rounds)}: AI patch {info['files']} did not help; reverted", flush=True)
@@ -415,7 +415,7 @@ def port(name, url, ref, subdir=".", cpu="x86_64", cmake_args=(), max_rounds=4, 
             rec.setdefault("patches", []).append(replayed)
         rounds.append(rec)
         good_log, good_progress = log, progress(rec)
-        tag = f" ai={rec['ai'][0]['files']}" if rec.get("ai") else ""
+        tag = f" AI build candidate={rec['ai'][0]['files']}" if rec.get("ai") else ""
         if passed:
             print(f"[{name}] round {len(rounds)}: built{tag} ({rec['seconds']} s)", flush=True)
             break

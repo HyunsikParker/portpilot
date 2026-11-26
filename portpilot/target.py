@@ -17,7 +17,10 @@ import re
 import subprocess
 import sys
 import time
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 DEFAULT_TIMEOUT = 300  # seconds per test; the VM runs under TCG, so CTest's 1500 s default is far too generous
 SKIP_DIRS = {".git", "CMakeFiles", "__pycache__"}
@@ -25,6 +28,8 @@ SKIP_DIRS = {".git", "CMakeFiles", "__pycache__"}
 # own headers to locate the source root), so working-directory trees keep their sources
 SKIP_EXT = {".o", ".obj", ".a", ".lib", ".ninja", ".d", ".pdb", ".log"}
 SHARED_LIB = re.compile(r"\.so(\.\d+)*$")
+VERDICTS = ("PASS", "FAIL", "TIMEOUT", "SKIP")
+TEST_MARKER = re.compile(r"PPTEST (\S+) (\S+) (PASS|FAIL|SKIP|TIMEOUT) rc=(-?\d+)")
 
 
 # ---------------------------------------------------------------- stage (build host)
@@ -43,8 +48,8 @@ def _quote(s):
 
 
 def _ctest_list(build):
-    out = subprocess.run(["ctest", "--test-dir", build, "--show-only=json-v1"], capture_output=True, text=True)
-    return json.loads(out.stdout or "{}").get("tests", [])
+    out = subprocess.run(["ctest", "--test-dir", build, "--show-only=json-v1"], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)["tests"]
 
 
 def _walk(top):
@@ -119,7 +124,7 @@ def plan_library(name, cpu, bundle, work, cap=DEFAULT_TIMEOUT, only=None):
         bundle.add_file(f"{name}/lib/{os.path.basename(f)}", real)
     bundle.dirs.add(f"{name}/lib")
     lines = [f"export LD_LIBRARY_PATH=/tests/{name}/lib:$PP_BASE_LD"]
-    summary = {"name": name, "tests": 0, "disabled": []}
+    summary = {"name": name, "tests": 0, "test_names": [], "disabled": []}
     for t in _ctest_list(build):
         if only and not re.search(only, t["name"]):
             continue
@@ -161,6 +166,7 @@ def plan_library(name, cpu, bundle, work, cap=DEFAULT_TIMEOUT, only=None):
         tname = re.sub(r"\s+", "_", t["name"])
         lines.append(f"pp_run {name} {_quote(tname)} {limit} {will_fail} {skip_rc} {pass_re} "
                      f"{_quote(remap(_fwd(wd)))} " + " ".join(_quote(a) for a in argv))
+        summary["test_names"].append(tname)
         summary["tests"] += 1
     # a Windows checkout writes git symbolic links (json-c's tests/test4.test -> test_basic.test) as small text files
     # holding the link target; put them back as links on the test disk
@@ -204,7 +210,8 @@ pp_run() {
     else
         verdict=FAIL
     fi
-    echo "PPTEST $lib $name $verdict rc=$rc"
+    # A test's final PPLOG excerpt may end without a newline.
+    printf '\nPPTEST %s %s %s rc=%s\n' "$lib" "$name" "$verdict" "$rc"
     if [ "$verdict" != PASS ]; then
         pp_excerpt
     fi
@@ -292,7 +299,7 @@ def stage(names, cpu, out, work, cap=DEFAULT_TIMEOUT, only=None, pre=None):
     run_sh = os.path.join(out, "run.sh")
     with open(run_sh, "w", newline="\n") as f:
         diag = f"( {pre} ) 2>&1 | sed 's/^/PPINFO /'\n" if pre else ""
-        f.write(RUN_SH_HEAD + diag + "\n".join(body) + "\necho PPTEST-END\n")
+        f.write(RUN_SH_HEAD + diag + "\n".join(body) + "\nprintf '\\nPPTEST-END\\n'\n")
     bundle.add_file("run.sh", run_sh)
     text, total = bundle.buildfile()
     bf = os.path.join(out, "tests.build")
@@ -335,20 +342,75 @@ if ($alive) { Stop-Process -Id $p.Id -Force }
 def parse_serial(text):
     results, current = [], None
     for line in text.splitlines():
-        line = line.strip("\r")
-        m = re.match(r"PPTEST (\S+) (\S+) (PASS|FAIL|SKIP|TIMEOUT) rc=(-?\d+)", line)
-        if m:
+        markers = list(TEST_MARKER.finditer(line))
+        if line.startswith("PPLOG "):
+            # Older runners could append the next verdict to an unterminated PPLOG line.
+            # A quoted marker in the middle of a diagnostic is still log text.
+            markers = markers[-1:] if markers and not line[markers[-1].end():].strip() else []
+            stop = markers[0].start() if markers else len(line)
+            if current is not None:
+                current["log"].append(line[6:stop])
+        for m in markers:
             current = {"library": m[1], "test": m[2], "verdict": m[3], "rc": int(m[4]), "log": []}
             results.append(current)
-        elif line.startswith("PPLOG ") and current is not None:
-            current["log"].append(line[6:])
     return results
 
 
-def run(names, cpu, deadline, tag="all", cap=DEFAULT_TIMEOUT, only=None, pre=None):
+def serial_finished(text):
+    return any(line.rstrip().endswith("PPTEST-END") and not line.startswith("PPLOG ") for line in text.splitlines())
+
+
+def library_coverage(run, name):
+    """Check one run against its staged manifest. Legacy manifests recorded a count, but no test names."""
+    staged = [s for s in run.get("staged", []) if s["name"] == name]
+    stage = staged[0] if staged else {}
+    planned = stage.get("test_names")
+    scheduled = stage.get("tests", 0)
+    results = [r for r in run.get("results", []) if r["library"] == name]
+    seen = Counter(r["test"] for r in results)
+    duplicates = sorted(test for test, count in seen.items() if count > 1)
+    missing = sorted(set(planned) - seen.keys()) if planned is not None else []
+    unexpected = sorted(seen.keys() - set(planned)) if planned is not None else []
+    unreported = max(len(missing), scheduled - len(seen))
+    manifest_ok = planned is None or scheduled == len(set(planned)) == len(planned)
+    complete = (run.get("finished") is True and len(staged) == 1 and bool(scheduled) and manifest_ok
+                and scheduled == len(seen) and not (missing or unexpected or duplicates)
+                and all(r["verdict"] in VERDICTS for r in results))
+    return {"scheduled": scheduled, "missing": missing, "unexpected": unexpected, "unreported": unreported,
+            "duplicates": duplicates, "complete": complete, "disabled": sorted(stage.get("disabled", [])),
+            "host_only": sorted(stage.get("host_only", []))}
+
+
+def build_config(name, cpu):
+    """Inputs from the build report, separate from the target runner settings."""
+    path = LOCAL / name / f"report_{cpu}.json"
+    if not path.is_file():
+        return None
+    report = json.loads(path.read_text())
+    if report["result"] != "built":
+        return None
+    settings = report["rounds"][-1]
+    return {"ref": report["ref"], "commit": report.get("commit"), "subdir": report.get("subdir", "."),
+            "needs": report.get("needs", []), **{key: settings.get(key, []) for key in ("cflags", "ldflags", "cmake_args")}}
+
+
+def write_report(report):
+    path = LOCAL / f"target_{report['cpu']}_{report['tag']}.json"
+    temp = path.with_name(f".{path.name}.{report['run_id']}.tmp")
+    temp.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    temp.replace(path)
+
+
+def run(names, cpu, deadline, tag="all", cap=DEFAULT_TIMEOUT, only=None, pre=None, *, for_review=False):
     from . import host
     if cpu != "x86_64":
         sys.exit("only the x86_64 VM is set up so far")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", tag):
+        sys.exit("invalid target run tag")
+    run_id = uuid4().hex
+    started_at = datetime.now(timezone.utc).isoformat()
+    builds = {name: build_config(name, cpu) for name in names}
+    config = {"deadline": deadline, "cap": cap, "only": only, "pre": pre}
     h = host.from_env()
     tmp = LOCAL / "target"
     tmp.mkdir(parents=True, exist_ok=True)
@@ -374,15 +436,17 @@ def run(names, cpu, deadline, tag="all", cap=DEFAULT_TIMEOUT, only=None, pre=Non
     h.get(log, serial)
     text = serial.read_text(errors="ignore") if serial.exists() else ""
     results = parse_serial(text)
-    finished = "PPTEST-END" in text
+    finished = serial_finished(text)
     counts = {}
     for r in results:
         counts.setdefault(r["library"], {}).setdefault(r["verdict"], 0)
         counts[r["library"]][r["verdict"]] += 1
-    report = {"cpu": cpu, "tag": tag, "libraries": names, "finished": finished, "boot": boot.strip()[-200:],
+    report = {"cpu": cpu, "tag": tag, "run_id": run_id, "started_at": started_at, "config": config, "builds": builds,
+              "libraries": names, "finished": finished, "boot": boot.strip()[-200:], "pending_review": for_review,
               "staged": staged["libraries"], "counts": counts, "results": results}
-    (LOCAL / f"target_{cpu}_{tag}.json").write_text(json.dumps(report, indent=1))
-    print(json.dumps({"finished": finished, "counts": counts}, indent=1))
+    report["coverage"] = {n: library_coverage(report, n) for n in names}
+    write_report(report)
+    print(json.dumps({"finished": finished, "counts": counts, "coverage": report["coverage"]}, indent=1))
     return report
 
 

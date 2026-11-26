@@ -177,6 +177,11 @@ def patch_files(diff):
     return sorted(set(re.findall(r"^\+\+\+ b/(\S+)", diff, re.M)))
 
 
+def build_candidate(step):
+    """Older build logs called progress 'accepted'; neither form is a target verdict."""
+    return step.get("candidate", step.get("accepted", False))
+
+
 def save_round(dest: Path, k, prompt, answer, diff):
     dest.mkdir(parents=True, exist_ok=True)
     (dest / f"ai_round{k}_prompt.txt").write_text(prompt)

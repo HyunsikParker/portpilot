@@ -2,7 +2,7 @@
 
     recipe.json   upstream URL and tag, the CMake arguments given, and per CPU the result and the flags and
                   arguments PortPilot ended with
-    <name>.patch  the source changes (catalogue header edits and accepted AI patches), if there are any
+    <name>.patch  the saved source changes, if there are any
     README.md     what was changed and why, the command that reproduces the port, and the target test results
 usage: python -m portpilot export <name> [<name> ...]
 """
@@ -11,6 +11,7 @@ import json
 import shutil
 from pathlib import Path
 
+from .agent import build_candidate
 from .report import fixes_applied, load, scrub
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,10 +61,11 @@ def readme(rec, tests):
     if not fixes and not rec["ai_patches"] and not rec["triage"]:
         lines.append("- none: the project built with the QNX toolchain file as it is")
     for a in rec["ai_patches"]:
-        state = "kept" if a.get("accepted") else "reverted"
+        state = "build candidate" if build_candidate(a) else ("reverted" if a.get("applied") else "not applied")
         lines.append(f"- AI patch round {a['round']} ({a.get('model', '?')}): {', '.join(a.get('files', []))} - {state}")
     for t in rec["triage"]:
-        state = "kept" if t.get("accepted") else "reverted"
+        state = ("kept" if t.get("accepted") else "manual review" if t.get("review") else
+                 "UNFIXABLE" if t.get("unfixable") else "reverted" if t.get("applied") else "not applied")
         lines.append(f"- test triage round {t['round']} ({t.get('model', '?')}): {', '.join(t.get('files', []))} - "
                      f"passing tests {t.get('passed_before', '?')} -> {t.get('passed_after', '?')}, {state}")
     lines += ["", "## Reproduce", ""]

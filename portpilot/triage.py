@@ -1,14 +1,16 @@
 """Test triage: tests that build but fail on the QNX target get an AI patch that is judged on the target itself.
 
 For one library, take the failing tests from a target run, show the model their output and the project code that
-printed it, apply the diff it proposes, rebuild with the flags of the last good build, and rerun the library's tests on
-the QNX VM. The patch is kept only if more tests pass and no test that passed before now fails; otherwise it is
-reverted and the library rebuilt as it was.
+printed it, rebuild with the flags from the baseline run, and rerun the library's tests on the QNX VM. A patch can
+be kept only when the same tests report results, previous passes hold, and the PASS count rises. Changes to tests,
+expectations or test infrastructure require manual review.
 usage: python -m portpilot triage <name> --run <target report tag> [--rounds 2]
 """
 import argparse
 import json
 import re
+from pathlib import PurePosixPath
+from uuid import uuid4
 
 from . import agent, remote, target
 
@@ -33,8 +35,8 @@ relative paths with backslashes); on the target these paths do not exist:
 
 Reply with one unified diff in git format (a/ and b/ prefixes, paths relative to the project root) and nothing else.
 Fix the cause in the project's code, build files or test infrastructure. Do not weaken, skip or delete test assertions,
-and do not change expected values. If the failure is a genuine difference in the platform's behaviour that the code
-cannot address, reply with the single word UNFIXABLE."""
+and do not change expected values. If you cannot propose a source fix for these test failures, reply with the single
+word UNFIXABLE."""
 
 MESSAGE = re.compile(r"[A-Za-z][A-Za-z ,'_-]{14,}")
 
@@ -123,9 +125,70 @@ def host_path_literals(name, cpu, limit=10):
     return out.replace(work_fwd, "C:/build-host/work").replace(remote.HOST.work, "C:\\build-host\\work")[:7000]
 
 
-def counts(results):
-    passed = {r["test"] for r in results if r["verdict"] == "PASS"}
-    return passed, len(results)
+TEST_PATH = re.compile(r"(?:^|[/_.-])(?:tests?|testsuite|testdata|testing|unittests?|ctest|specs?|fixtures?|golden|expected)(?:$|[/_.-])", re.I)
+TEST_CONTROL = re.compile(
+    r"\b(?:\w*assert\w*|ASSERT\w*|EXPECT\w*|CHECK(?:_\w+)?|REQUIRE(?:_\w+)?|NDEBUG|"
+    r"\w*TEST\w*_SKIP\w*|\w*_(?:TESTING|TESTS|UNITTESTS)|DISABLED|WILL_FAIL|"
+    r"SKIP_RETURN_CODE|(?:FAIL|PASS|SKIP)_REGULAR_EXPRESSION|add_test|remove_test|set_tests_properties)\b", re.I)
+SOURCE_SUFFIXES = {".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".inl"}
+
+
+def patch_review(diff):
+    """Only ordinary source edits can be auto-accepted; send test and build edits to manual review."""
+    paths, in_hunk, touches_controls, structural_edit = set(), False, False, False
+    for line in diff.splitlines():
+        if line.startswith(("diff --git ", "index ")):
+            in_hunk = False
+        elif line.startswith(("--- ", "+++ ")):
+            path = line[4:].split("\t", 1)[0].strip('"')
+            if path != "/dev/null":
+                paths.add(path[2:] if path.startswith(("a/", "b/")) else path)
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif line.startswith(("GIT binary patch", "Binary files ", "rename from ", "copy from ", "old mode ", "new mode ")):
+            structural_edit = True
+        elif in_hunk and TEST_CONTROL.search(line):
+            # Include hunk context, so editing a continuation of an assertion also goes to review.
+            touches_controls = True
+    reasons = [f"test or build infrastructure: {path}" for path in sorted(paths)
+               if TEST_PATH.search(path) or PurePosixPath(path).suffix.lower() not in SOURCE_SUFFIXES]
+    if not paths:
+        reasons.append("no reviewable source paths in patch")
+    if touches_controls:
+        reasons.append("assertion or test control in edited hunk")
+    if structural_edit:
+        reasons.append("binary, rename, copy or mode change")
+    return reasons
+
+
+def test_outcomes(run, name):
+    return {r["test"]: r["verdict"] for r in run.get("results", []) if r["library"] == name}
+
+
+def acceptance(name, before, after, review=()):
+    """Compare two runs as whole test sets, independently of how many PASS markers they contain."""
+    old, new = test_outcomes(before, name), test_outcomes(after, name)
+    old_pass = {test for test, verdict in old.items() if verdict == "PASS"}
+    new_pass = {test for test, verdict in new.items() if verdict == "PASS"}
+    regressions = sorted(old_pass - new_pass)
+    baseline, candidate = (target.library_coverage(run, name) for run in (before, after))
+    reasons = list(review)
+    if not (baseline["complete"] and candidate["complete"]):
+        reasons.append("baseline or candidate run did not report every staged test exactly once")
+    if old.keys() != new.keys() or baseline["host_only"] != candidate["host_only"]:
+        reasons.append("test set changed")
+    if set(candidate["disabled"]) - set(baseline["disabled"]) or any(
+            verdict == "SKIP" and old.get(test) != "SKIP" for test, verdict in new.items()):
+        reasons.append("newly disabled or skipped tests")
+    if (any(before.get(k) != after.get(k) for k in ("cpu", "config"))
+            or before.get("builds", {}).get(name) != after.get("builds", {}).get(name)):
+        reasons.append("build or runner configuration changed")
+    if regressions:
+        reasons.append("previous PASS regressed")
+    if len(new_pass) <= len(old_pass):
+        reasons.append("PASS count did not rise")
+    return {"accepted": not reasons, "reasons": reasons, "passed_before": len(old_pass),
+            "passed_after": len(new_pass), "regressions": regressions}
 
 
 def triage(name, run_tag, rounds=2, cpu="x86_64"):
@@ -133,13 +196,19 @@ def triage(name, run_tag, rounds=2, cpu="x86_64"):
     good = report["rounds"][-1]
     if report["result"] != "built":
         raise SystemExit(f"{name} does not build yet; run the port first")
-    before = [r for r in json.loads((remote.LOCAL / f"target_{cpu}_{run_tag}.json").read_text())["results"]
-              if r["library"] == name]
+    before = json.loads((remote.LOCAL / f"target_{cpu}_{run_tag}.json").read_text())
+    cfg = before.get("config")
+    if (not before.get("run_id") or not cfg or cfg.get("only") or cfg.get("pre") or before.get("rejected")
+            or before.get("pending_review") or not target.library_coverage(before, name)["complete"]):
+        raise SystemExit(f"{name}: triage needs a complete, unfiltered baseline from the current target runner")
+    config = target.build_config(name, cpu)
+    if not config or before.get("builds", {}).get(name) != config:
+        raise SystemExit(f"{name}: the build configuration differs from the baseline; record a new baseline")
     tmp = remote.LOCAL / name
     history, notes = [], []
     for k in range(1, rounds + 1):
         # SKIP means the test reported a feature that was not built in; only failures and hangs go to the model
-        failing = [r for r in before if r["verdict"] in ("FAIL", "TIMEOUT")]
+        failing = [r for r in before["results"] if r["library"] == name and r["verdict"] in ("FAIL", "TIMEOUT")]
         if not failing:
             break
         prompt = PROMPT.format(name=name, ref=report["ref"], facts=agent.QNX_FACTS, failures=failures_text(failing),
@@ -156,6 +225,9 @@ def triage(name, run_tag, rounds=2, cpu="x86_64"):
                     "unfixable": answer.strip() == "UNFIXABLE", "applied": False}
             if not diff:
                 break
+            step["review"] = patch_review(diff)
+            if step["review"]:
+                break
             patch.write_text(diff)
             step["applied"], step["apply_output"] = remote.apply_patch(name, patch, f"triage_{name}_{k}")
             if step["applied"]:
@@ -165,40 +237,50 @@ def triage(name, run_tag, rounds=2, cpu="x86_64"):
                        + "\nHere is the current text of the lines it tried to change. Reply with a corrected diff.\n\n"
                        + "\n\n".join(f"--- {f}\n{snip}" for (f, _, _), snip in zip(items, snippets)))
         history.append(step)
+        step["baseline"] = before["run_id"]
+        step["accepted"] = False
         if not diff:
             print(f"[{name}] triage {k}: no patch ({'UNFIXABLE' if step['unfixable'] else 'no diff'})", flush=True)
+            break
+        if step["review"]:
+            print(f"[{name}] triage {k}: manual review required ({'; '.join(step['review'])})", flush=True)
             break
         if not step["applied"]:
             print(f"[{name}] triage {k}: patch did not apply", flush=True)
             break
-        rec, _ = remote.attempt(name, report["url"], report["ref"], report.get("subdir", "."), cpu, good["cflags"],
-                                good["ldflags"], good["cmake_args"], tmp)
-        built = rec["build_exit"] == "0" and rec["configure_exit"] == "0"
-        after = []
-        if built:
-            after = target.run([name], cpu, deadline=7200, tag=f"triage_{name}_{k}")["results"]
-        p0, _ = counts(before)
-        p1, _ = counts(after)
-        step.update(built=built, passed_before=len(p0), passed_after=len(p1), regressions=sorted(p0 - p1))
-        step["accepted"] = built and len(p1) > len(p0) and not (p0 - p1)
-        print(f"[{name}] triage {k}: {step['files']} built={built} passed {len(p0)} -> {len(p1)} "
+        build_args = (name, report["url"], report["ref"], report.get("subdir", "."), cpu, good["cflags"],
+                      good["ldflags"], good["cmake_args"], tmp)
+        tag = f"triage_{name}_{k}_{uuid4().hex[:12]}"
+        after = None
+        try:
+            rec, _ = remote.attempt(*build_args, prepared=True)
+            built = rec["build_exit"] == rec["configure_exit"] == "0"
+            if built:
+                after = target.run([name], cpu, tag=tag, for_review=True, **cfg)
+                step.update(run=tag, run_id=after["run_id"])
+            step.update(acceptance(name, before, after or {}), built=built)
+        finally:
+            if not step["accepted"]:
+                ok, out = remote.apply_patch(name, patch, f"triage_{name}_{k}", reverse=True)
+                if not ok:
+                    raise RuntimeError(f"{name}: could not revert the triage patch\n{out}")
+                restored, _ = remote.attempt(*build_args, prepared=True)
+                if restored["configure_exit"] != "0" or restored["build_exit"] != "0":
+                    raise RuntimeError(f"{name}: could not rebuild the baseline after reverting the triage patch")
+        if after:
+            after.update(pending_review=False, rejected=not step["accepted"], baseline_run_id=step["baseline"])
+            target.write_report(after)
+        p0, p1 = step["passed_before"], step["passed_after"]
+        print(f"[{name}] triage {k}: {step['files']} built={built} passed {p0} -> {p1} "
               f"regressions={len(step['regressions'])} accepted={step['accepted']}", flush=True)
         if step["accepted"]:
             before = after
             continue
-        run_file = remote.LOCAL / f"target_{cpu}_triage_{name}_{k}.json"
-        if run_file.exists():   # keep the record but stop the report from showing results of a reverted patch
-            data = json.loads(run_file.read_text())
-            data["rejected"] = True
-            run_file.write_text(json.dumps(data, indent=1))
-        remote.apply_patch(name, patch, f"triage_{name}_{k}", reverse=True)
-        remote.attempt(name, report["url"], report["ref"], report.get("subdir", "."), cpu, good["cflags"],
-                       good["ldflags"], good["cmake_args"], tmp)
         # the start of the output after the patch: a fix that is right but incomplete shows the next error here
-        still = [r for r in after if r["verdict"] in ("FAIL", "TIMEOUT")][:3]
+        still = [r for r in (after or {}).get("results", []) if r["verdict"] in ("FAIL", "TIMEOUT")][:3]
         notes.append(f"Round {k} changed {', '.join(step['files'])}: "
                      + ("the build failed." if not built else
-                        f"{len(p1)} tests passed afterwards (before: {len(p0)})"
+                        f"{p1} tests passed afterwards (before: {p0})"
                         + (f"; newly failing: {', '.join(step['regressions'][:5])}" if step["regressions"] else "")
                         + ". Still failing, e.g.:\n"
                         + "\n".join(f"  {r['test']}:\n    " + "\n    ".join(readable_log(r["log"])[:8]) for r in still))

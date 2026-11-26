@@ -12,6 +12,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .agent import build_candidate
+
 CPUS = ("x86_64", "aarch64le")
 VERDICTS = ("PASS", "FAIL", "TIMEOUT", "SKIP")
 
@@ -93,7 +95,7 @@ def load(runs: Path):
     tests = {}
     for f in sorted(runs.glob("target_*.json"), key=lambda p: p.stat().st_mtime):
         t = json.loads(f.read_text())
-        if t.get("rejected") or t.get("tag", "").startswith(("dbg", "first")):
+        if t.get("rejected") or t.get("pending_review") or t.get("tag", "").startswith(("dbg", "first")):
             continue
         for res in t.get("results", []):   # a later run replaces earlier results test by test
             entry = tests.setdefault(res["library"], {"cpu": t["cpu"], "by_test": {}})
@@ -159,10 +161,10 @@ def round_html(i, rnd, libdir):
     for p in rnd.get("patches", []):
         lines.append(f"<p>Change: {esc(p)}</p>")
     for ai in rnd.get("ai", []):
-        verdict = "kept" if ai.get("accepted") else ("reverted" if ai.get("applied") else "not applied")
+        verdict = "build candidate" if build_candidate(ai) else ("reverted" if ai.get("applied") else "not applied")
         files = ", ".join(ai.get("files", [])) or "no files"
         lines.append(f'<p>AI patch {ai["round"]} ({esc(ai["model"])}): <code>{esc(files)}</code> · '
-                     f'<b class="{"ok" if verdict == "kept" else "bad"}">{verdict}</b></p>')
+                     f'<b class="{"warn" if build_candidate(ai) else "bad"}">{verdict}</b></p>')
         lines.append(diff_html(libdir / f'ai_round{ai["round"]}.patch'))
     lines.append("</div>")
     return "\n".join(lines)
@@ -187,11 +189,11 @@ def short(fix):
 
 
 def ai_tag(reps):
-    kept = sum(1 for r in reps.values() for rnd in r["rounds"] for a in rnd.get("ai", []) if a.get("accepted"))
+    kept = sum(1 for r in reps.values() for rnd in r["rounds"] for a in rnd.get("ai", []) if build_candidate(a))
     tri = sum(1 for r in reps.values() for t in r.get("triage", []) if t.get("accepted"))
     tags = []
     if kept:
-        tags.append(f'<span class="tag ai">AI build ×{kept}</span>')
+        tags.append(f'<span class="tag">AI build candidates ×{kept}</span>')
     if tri:
         tags.append(f'<span class="tag ai">AI triage ×{tri}</span>')
     return (" " + " ".join(tags)) if tags else ""
@@ -203,7 +205,7 @@ def page(ports, tests, generated, runs):
     all_results = [r for n in names for r in tests.get(n, {}).get("results", [])]
     passed = sum(1 for r in all_results if r["verdict"] == "PASS")
     ai_all = [a for n in names for r in ports.get(n, {}).values() for rnd in r["rounds"] for a in rnd.get("ai", [])]
-    ai_kept = sum(1 for a in ai_all if a.get("accepted"))
+    ai_kept = sum(1 for a in ai_all if build_candidate(a))
     triage_all = [t for n in names for r in ports.get(n, {}).values() for t in r.get("triage", [])]
     triage_gain = sum(t.get("passed_after", 0) - t.get("passed_before", 0) for t in triage_all if t.get("accepted"))
     rows, details = [], []
@@ -222,7 +224,8 @@ def page(ports, tests, generated, runs):
             body += [round_html(i + 1, r, runs / n) for i, r in enumerate(rep["rounds"])]
         for rep in reps.values():
             for t in rep.get("triage", []):
-                verdict = "kept" if t.get("accepted") else ("UNFIXABLE" if t.get("unfixable") else "reverted")
+                verdict = ("kept" if t.get("accepted") else "manual review" if t.get("review") else
+                           "UNFIXABLE" if t.get("unfixable") else "reverted" if t.get("applied") else "not applied")
                 body.append(f'<div class="round"><p><b>Test triage {t["round"]}</b> ({esc(t["model"])}): '
                             f'<code>{esc(", ".join(t.get("files", [])) or "no patch")}</code> · tests passing on QNX '
                             f'{t.get("passed_before", "?")} → {t.get("passed_after", "?")} · '
@@ -247,7 +250,7 @@ def page(ports, tests, generated, runs):
 <div><b>{built["x86_64"]}</b><span>built for x86_64</span></div>
 <div><b>{built["aarch64le"]}</b><span>built for aarch64le</span></div>
 <div><b>{passed}/{len(all_results)}</b><span>CTest entries passed on the target</span></div>
-<div><b>{ai_kept}/{len(ai_all)}</b><span>AI build patches kept</span></div>
+<div><b>{ai_kept}/{len(ai_all)}</b><span>AI build candidates</span></div>
 <div><b>+{triage_gain}</b><span>tests fixed by triage on QNX</span></div>
 </div>
 <h2>Libraries</h2>
@@ -283,10 +286,10 @@ def markdown(ports, tests):
         for f in (fixes_applied(rep) if rep else []):
             if short(f) not in changes:
                 changes.append(short(f))
-        ai = sum(1 for r in reps.values() for rnd in r["rounds"] for a in rnd.get("ai", []) if a.get("accepted"))
+        ai = sum(1 for r in reps.values() for rnd in r["rounds"] for a in rnd.get("ai", []) if build_candidate(a))
         tri = sum(1 for r in reps.values() for t in r.get("triage", []) if t.get("accepted"))
         if ai:
-            changes.append(f"AI build patch ×{ai}")
+            changes.append(f"AI build candidate ×{ai}")
         if tri:
             changes.append(f"AI test fix ×{tri}")
         rows.append(f"| {n} | {rep['ref'] if rep else ''} | {cells[0]} | {cells[1]} | {test_cell} | "
