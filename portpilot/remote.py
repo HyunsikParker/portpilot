@@ -21,20 +21,23 @@ def stage_root():
     return f"{HOST.work}\\stage".replace("\\", "/")
 
 
-def _bat(name, url, ref, subdir, cpu, cflags, ldflags, cmake_args):
+def _bat(name, url, ref, subdir, cpu, cflags, ldflags, cmake_args, prepared=False):
     src = f"{HOST.work}\\{name}"
     bld = f"{HOST.work}\\build_{name}_{cpu}"
     # QNX names: binutils prefix nto<cpu> (x86_64, aarch64); qcc variant and target dir use aarch64le for little-endian ARM
     tool_cpu = "aarch64" if cpu.startswith("aarch64") else cpu
     var_cpu = "aarch64le" if cpu.startswith("aarch64") else cpu
     args = " ".join(cmake_args)
+    checkout = [] if prepared else [
+        f"if not exist {src} git -c core.autocrlf=false clone -q -c core.autocrlf=false --depth 1 --recurse-submodules "
+        f"--shallow-submodules --branch {ref} {url} {src}",
+    ]
     return "\r\n".join([
         "@echo off",
         f"call {HOST.sdp_env} >nul 2>&1",
         f"set HOSTCC={HOST.cc}",
         f"cd /d {HOST.work}",
-        f"if not exist {src} git -c core.autocrlf=false clone -q -c core.autocrlf=false --depth 1 --recurse-submodules "
-        f"--shallow-submodules --branch {ref} {url} {src}",
+        *checkout,
         f"if exist {bld} rmdir /s /q {bld}",
         f'cmake -G Ninja -S {src}\\{subdir} -B {bld} -DCMAKE_TOOLCHAIN_FILE={HOST.work}\\qnx.nto.toolchain.cmake '
         f'-DCPU={tool_cpu} -DCMAKE_SYSTEM_PROCESSOR={var_cpu} -DCPUVARDIR={var_cpu} -DCMAKE_BUILD_TYPE=Release '
@@ -48,9 +51,10 @@ def _bat(name, url, ref, subdir, cpu, cflags, ldflags, cmake_args):
     ])
 
 
-def attempt(name, url, ref, subdir, cpu, cflags, ldflags, cmake_args, tmp):
+def attempt(name, url, ref, subdir, cpu, cflags, ldflags, cmake_args, tmp, *, prepared=False):
     t0 = time.time()
-    out = HOST.run_bat(_bat(name, url, ref, subdir, cpu, cflags, ldflags, cmake_args), f"{HOST.work}\\run_{name}.bat")
+    out = HOST.run_bat(_bat(name, url, ref, subdir, cpu, cflags, ldflags, cmake_args, prepared),
+                       f"{HOST.work}\\run_{name}.bat")
     secs = time.time() - t0
     codes = dict(line.strip().split("=", 1) for line in out.splitlines() if line.strip().startswith(("configure_exit=", "build_exit=")))
     logs = {}
@@ -88,6 +92,14 @@ def make_stub_libs(cpu, libs):
           f"{{ [IO.File]::WriteAllBytes((Join-Path '{d}' $n), [Text.Encoding]::ASCII.GetBytes(\"!<arch>`n\")) }}")
     HOST.ps(ps)
     return d.replace("\\", "/")
+
+
+def pkg_config_args(cpu):
+    """Point FindPkgConfig at PortPilot's reader for installed ports on this CPU."""
+    var_cpu = "aarch64le" if cpu.startswith("aarch64") else cpu
+    script = push_compat_header("portpilot_pkg_config.py")
+    return [f'"-DPKG_CONFIG_EXECUTABLE={HOST.python}"',
+            f'"-DPKG_CONFIG_ARGN={script};--pc-dir={stage_root()}/{var_cpu}/usr/lib/pkgconfig"']
 
 
 def find_project_header(name, needle):
@@ -262,10 +274,7 @@ def catalogue_step(name, cpu, log, rec, cflags, ldflags, cmake_args):
         changed = True
     if fixes.needs_pkg_config(log) and not any("PKG_CONFIG_EXECUTABLE" in a for a in cmake_args):
         # answer pkg-config queries from the .pc files of ports installed with --install
-        var_cpu = "aarch64le" if cpu.startswith("aarch64") else cpu
-        script = push_compat_header("portpilot_pkg_config.py")
-        cmake_args = list(cmake_args) + [f"-DPKG_CONFIG_EXECUTABLE={HOST.python}",
-                                         f"-DPKG_CONFIG_ARGN={script};--pc-dir={stage_root()}/{var_cpu}/usr/lib/pkgconfig"]
+        cmake_args = list(cmake_args) + pkg_config_args(cpu)
         rec.setdefault("patches", []).append("pkg-config: PortPilot's reader for the stage directory's .pc files")
         changed = True
     if fixes.needs_policy_minimum(log) and "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" not in cmake_args:
@@ -351,6 +360,8 @@ def port(name, url, ref, subdir=".", cpu="x86_64", cmake_args=(), max_rounds=4, 
          install=False, needs=()):
     """Build, then alternate catalogue fixes and (when the catalogue has nothing left) AI patches until the build
     passes or both are exhausted. An AI patch is kept only if the next build gets further; otherwise it is reverted."""
+    if reuse_patch and ai_rounds:
+        raise ValueError("--reuse-patch cannot be combined with --ai; use replay for a published recipe")
     tmp = LOCAL / name
     tmp.mkdir(parents=True, exist_ok=True)
     tc = tmp / "qnx.nto.toolchain.cmake"
@@ -444,12 +455,15 @@ def main():
     ap.add_argument("--cpu", default="x86_64")
     ap.add_argument("--cmake", action="append", default=[], help="one CMake argument, repeatable: --cmake=-DFOO=ON")
     ap.add_argument("--ai", type=int, default=0, help="AI patch rounds after the catalogue runs out (default 0)")
-    ap.add_argument("--reuse-patch", action="store_true", help="apply runs/<name>/<name>.patch before the first build")
+    ap.add_argument("--reuse-patch", action="store_true",
+                    help="legacy: use a scratch patch from runs/; for ports/ recipes use 'portpilot replay'")
     ap.add_argument("--install", action="store_true",
                     help="after a passing build, install into <work>/stage/<cpu>/usr for later ports (e.g. a test framework)")
     ap.add_argument("--needs", action="append", default=[],
                     help="a port this one builds against, installed earlier with --install (recorded in the recipe)")
     a = ap.parse_args()
+    if a.reuse_patch and a.ai:
+        ap.error("--reuse-patch and --ai are mutually exclusive")
     r = port(a.name, a.url, a.ref, a.subdir, a.cpu, a.cmake, ai_rounds=a.ai, reuse_patch=a.reuse_patch,
              install=a.install, needs=a.needs)
     print(f"[{a.name}] result: {r['result']} after {len(r['rounds'])} rounds; "

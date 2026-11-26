@@ -106,7 +106,7 @@ def load(runs: Path):
 def fixes_applied(report):
     seen = []
     for rnd in report["rounds"]:
-        for item in rnd.get("matched_rules", []) + rnd.get("patches", []):
+        for item in rnd.get("matched_rules", []) + rnd.get("patches", []) + rnd.get("fixes", []):
             if item not in seen:
                 seen.append(item)
     return seen

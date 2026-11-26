@@ -63,5 +63,6 @@
    "regressions": [],
    "accepted": true
   }
- ]
+ ],
+ "patch": "osqp.patch"
 }

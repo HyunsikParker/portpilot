@@ -51,5 +51,6 @@
   }
  ],
  "triage": [],
- "install": true
+ "install": true,
+ "patch": "check.patch"
 }

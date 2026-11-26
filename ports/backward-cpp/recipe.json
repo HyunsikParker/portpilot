@@ -64,5 +64,6 @@
    "apply_output": "apply_exit=0"
   }
  ],
- "triage": []
+ "triage": [],
+ "patch": "backward-cpp.patch"
 }

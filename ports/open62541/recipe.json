@@ -71,5 +71,6 @@
  "triage": [],
  "needs": [
   "check"
- ]
+ ],
+ "patch": "open62541.patch"
 }

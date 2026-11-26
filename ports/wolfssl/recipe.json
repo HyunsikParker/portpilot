@@ -64,5 +64,6 @@
    "unfixable": true,
    "applied": false
   }
- ]
+ ],
+ "patch": "wolfssl.patch"
 }

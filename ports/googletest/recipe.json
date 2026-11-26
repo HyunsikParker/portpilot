@@ -28,5 +28,6 @@
  },
  "ai_patches": [],
  "triage": [],
- "install": true
+ "install": true,
+ "patch": null
 }

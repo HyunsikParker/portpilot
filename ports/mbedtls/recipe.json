@@ -82,5 +82,6 @@
    "regressions": [],
    "accepted": true
   }
- ]
+ ],
+ "patch": "mbedtls.patch"
 }

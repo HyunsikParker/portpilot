@@ -1,6 +1,7 @@
 """PortPilot command line.
 
     python -m portpilot port <name> <git-url> <ref> [--cmake=-DFOO=ON ...] [--cpu x86_64|aarch64le] [--ai N]
+    python -m portpilot replay <name> [--cpu x86_64|aarch64le] [--plan]
     python -m portpilot test <name> [<name> ...] [--deadline 3600] [--tag run1]
     python -m portpilot triage <name> --run <tag> [--rounds 2]
     python -m portpilot vm build [--arch x86_64]
@@ -9,9 +10,10 @@
 """
 import sys
 
-from . import export, remote, report, target, triage, vm
+from . import export, remote, replay, report, target, triage, vm
 
-COMMANDS = {"export": export.main, "port": remote.main, "report": report.main, "triage": triage.main, "vm": vm.main}
+COMMANDS = {"export": export.main, "port": remote.main, "replay": replay.main, "report": report.main,
+            "triage": triage.main, "vm": vm.main}
 
 
 def main():

@@ -25,6 +25,8 @@ def recipe(name, reps):
         cpus[cpu] = {"result": r["result"], "rounds": len(r["rounds"]), "cflags": last.get("cflags", []),
                      "ldflags": last.get("ldflags", []), "cmake_args": last.get("cmake_args", []),
                      "fixes": fixes_applied(r)}
+        if r.get("commit"):
+            cpus[cpu]["commit"] = r["commit"]
     ai = [a for r in reps.values() for rnd in r["rounds"] for a in rnd.get("ai", [])]
     triage = [t for r in reps.values() for t in r.get("triage", [])]
     needs = sorted({n for r in reps.values() for n in r.get("needs", [])})
@@ -38,11 +40,7 @@ def recipe(name, reps):
 
 
 def readme(rec, tests):
-    cmd = (f"python -m portpilot port {rec['name']} {rec['url']} {rec['ref']} "
-           + " ".join(f"--cmake={a}" for a in rec["cmake_args"])
-           + (f" --ai {len(rec['ai_patches'])}" if rec["ai_patches"] else "")
-           + (" --install" if rec.get("install") else "")
-           + "".join(f" --needs {n}" for n in rec.get("needs", []))).strip()
+    cmd = f"python -m portpilot replay {rec['name']}"
     lines = [f"# {rec['name']} {rec['ref']} on QNX 8.0", "", f"Upstream: {rec['url']}", "", "## Result", ""]
     for cpu, c in rec["cpus"].items():
         lines.append(f"- {cpu}: {c['result']} in {c['rounds']} build round(s)")
@@ -69,10 +67,8 @@ def readme(rec, tests):
         lines.append(f"- test triage round {t['round']} ({t.get('model', '?')}): {', '.join(t.get('files', []))} - "
                      f"passing tests {t.get('passed_before', '?')} -> {t.get('passed_after', '?')}, {state}")
     lines += ["", "## Reproduce", ""]
-    if rec.get("needs"):
-        lines += [f"Port {', '.join(rec['needs'])} first with `--install` (see ports/"
-                  f"{'/, ports/'.join(rec['needs'])}/); the build finds {'them' if len(rec['needs']) > 1 else 'it'} "
-                  f"in the build host's stage directory.", ""]
+    lines += ["Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,",
+              "builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.", ""]
     lines += ["```", cmd, "```", ""]
     return "\n".join(lines)
 
@@ -86,10 +82,13 @@ def export(names, runs=ROOT / "runs", dest=ROOT / "ports"):
         rec = recipe(n, ports[n])
         out = dest / n
         out.mkdir(parents=True, exist_ok=True)
-        (out / "recipe.json").write_text(scrub(json.dumps(rec, indent=1)) + "\n")
         patch = runs / n / f"{n}.patch"
-        if patch.exists() and patch.stat().st_size:
+        rec["patch"] = patch.name if patch.exists() and patch.stat().st_size else None
+        (out / "recipe.json").write_text(scrub(json.dumps(rec, indent=1)) + "\n")
+        if rec["patch"]:
             shutil.copyfile(patch, out / f"{n}.patch")
+        else:
+            (out / patch.name).unlink(missing_ok=True)
         (out / "README.md").write_text(scrub(readme(rec, tests.get(n))))
         ai = sorted((runs / n).glob("ai_round*"))
         if ai:   # the model's prompts, answers and patches, so every AI change can be audited

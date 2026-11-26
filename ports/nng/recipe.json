@@ -34,7 +34,8 @@
    "ldflags": [],
    "cmake_args": [
     "-DNNG_TESTS=ON",
-    "-DNNG_TOOLS=ON"
+    "-DNNG_TOOLS=ON",
+    "-DNNG_POLLQ_POLLER=select"
    ],
    "fixes": [
     "posix_udp.c: <sys/errno.h> -> <errno.h>"
@@ -42,5 +43,6 @@
   }
  },
  "ai_patches": [],
- "triage": []
+ "triage": [],
+ "patch": "nng.patch"
 }
