@@ -6,13 +6,17 @@ Upstream: https://github.com/libcheck/check.git
 
 - aarch64le: built in 1 build round(s)
 - x86_64: built in 2 build round(s)
+- Target tests: not run
 
 ## Changes
 
-- AI patch round 1 (claude-opus-5-5): lib/libcompat.h - kept
+- AI patch round 1 (claude-opus-5-5): lib/libcompat.h - build candidate
 
 ## Reproduce
 
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
+
 ```
-python -m portpilot port check https://github.com/libcheck/check.git 0.15.2 --cmake=-DCHECK_ENABLE_TESTS=OFF --cmake=-DBUILD_SHARED_LIBS=OFF --ai 1 --install
+python -m portpilot replay check
 ```

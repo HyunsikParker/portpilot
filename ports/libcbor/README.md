@@ -6,7 +6,7 @@ Upstream: https://github.com/PJK/libcbor.git
 
 - aarch64le: built in 1 build round(s)
 - x86_64: built in 1 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 28 of 28 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 28 of 28 reported CTest entries passed (28 PASS, 0 FAIL, 0 TIMEOUT, 0 SKIP; 0 unreported). Run: [fw2](../../results/target_x86_64_fw2.json) · [serial](../../results/serial_x86_64_fw2.log).
 
 ## Changes
 
@@ -14,8 +14,9 @@ Upstream: https://github.com/PJK/libcbor.git
 
 ## Reproduce
 
-Port cmocka first with `--install` (see ports/cmocka/); the build finds it in the build host's stage directory.
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
 
 ```
-python -m portpilot port libcbor https://github.com/PJK/libcbor.git v0.14.0 --cmake=-DWITH_TESTS=ON --cmake=-DWITH_EXAMPLES=ON --needs cmocka
+python -m portpilot replay libcbor
 ```

@@ -6,7 +6,7 @@ Upstream: https://github.com/msgpack/msgpack-c.git
 
 - aarch64le: built in 2 build round(s)
 - x86_64: built in 2 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 5 of 5 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 5 of 5 reported CTest entries passed (5 PASS, 0 FAIL, 0 TIMEOUT, 0 SKIP; 0 unreported). Run: [fw2](../../results/target_x86_64_fw2.json) · [serial](../../results/serial_x86_64_fw2.log).
 
 ## Changes
 
@@ -14,8 +14,9 @@ Upstream: https://github.com/msgpack/msgpack-c.git
 
 ## Reproduce
 
-Port googletest first with `--install` (see ports/googletest/); the build finds it in the build host's stage directory.
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
 
 ```
-python -m portpilot port msgpack-c https://github.com/msgpack/msgpack-c.git c-7.0.2 --cmake=-DMSGPACK_BUILD_TESTS=ON --cmake=-DMSGPACK_BUILD_EXAMPLES=ON --needs googletest
+python -m portpilot replay msgpack-c
 ```

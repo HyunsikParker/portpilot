@@ -6,9 +6,9 @@ Upstream: https://github.com/json-c/json-c.git
 
 - aarch64le: built in 1 build round(s)
 - x86_64: built in 1 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 27 of 28 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 27 of 28 reported CTest entries passed (27 PASS, 1 FAIL, 0 TIMEOUT, 0 SKIP; 0 unreported). Run: [final2](../../results/target_x86_64_final2.json) · [serial](../../results/serial_x86_64_final2.log).
 
-Entries that did not pass:
+Failures and timeouts:
 
 - `test_json_patch`: fail (exit 1)
 
@@ -18,6 +18,9 @@ Entries that did not pass:
 
 ## Reproduce
 
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
+
 ```
-python -m portpilot port json-c https://github.com/json-c/json-c.git json-c-0.19-20260627 --cmake=-DBUILD_TESTING=ON
+python -m portpilot replay json-c
 ```

@@ -6,9 +6,9 @@ Upstream: https://github.com/open62541/open62541.git
 
 - aarch64le: built in 4 build round(s)
 - x86_64: built in 5 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 127 of 146 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 127 of 146 reported CTest entries passed (127 PASS, 18 FAIL, 1 TIMEOUT, 0 SKIP; 0 unreported). Run: [o2](../../results/target_x86_64_o2.json) · [serial](../../results/serial_x86_64_o2.log).
 
-Entries that did not pass:
+Failures and timeouts:
 
 - `check_musl_inet_pton`: fail (exit 1)
 - `check_types_builtin_json`: fail (exit 1)
@@ -36,12 +36,13 @@ Entries that did not pass:
 - force-include project queue header open62541_queue.h
 - empty stub archives for -lpthread, -lrt (functions are in QNX libc)
 - sockets
-- AI patch round 1 (claude-opus-5-5): tests/CMakeLists.txt - kept
+- AI patch round 1 (claude-opus-5-5): tests/CMakeLists.txt - build candidate
 
 ## Reproduce
 
-Port check first with `--install` (see ports/check/); the build finds it in the build host's stage directory.
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
 
 ```
-python -m portpilot port open62541 https://github.com/open62541/open62541.git v1.5.10 --cmake=-DUA_BUILD_UNIT_TESTS=ON --cmake=-DUA_BUILD_EXAMPLES=ON --ai 1 --needs check
+python -m portpilot replay open62541
 ```

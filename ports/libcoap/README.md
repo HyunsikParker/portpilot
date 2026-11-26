@@ -6,6 +6,7 @@ Upstream: https://github.com/obgm/libcoap.git
 
 - aarch64le: built in 2 build round(s)
 - x86_64: built in 2 build round(s)
+- Target tests: not run
 
 ## Changes
 
@@ -13,6 +14,9 @@ Upstream: https://github.com/obgm/libcoap.git
 
 ## Reproduce
 
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
+
 ```
-python -m portpilot port libcoap https://github.com/obgm/libcoap.git v4.3.5 --cmake=-DENABLE_DTLS=OFF --cmake=-DENABLE_TESTS=OFF --cmake=-DENABLE_EXAMPLES=ON --cmake=-DENABLE_DOCS=OFF
+python -m portpilot replay libcoap
 ```

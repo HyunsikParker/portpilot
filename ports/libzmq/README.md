@@ -6,9 +6,9 @@ Upstream: https://github.com/zeromq/libzmq.git
 
 - aarch64le: built in 2 build round(s)
 - x86_64: built in 2 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 110 of 121 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 110 of 121 reported CTest entries passed (110 PASS, 3 FAIL, 4 TIMEOUT, 4 SKIP; 0 unreported). Run: [final1](../../results/target_x86_64_final1.json) · [serial](../../results/serial_x86_64_final1.log).
 
-Entries that did not pass:
+Failures and timeouts:
 
 - `test_system`: fail (exit 1)
 - `test_hwm_pubsub`: fail (exit 1)
@@ -17,10 +17,6 @@ Entries that did not pass:
 - `test_monitor`: timeout (exit 137)
 - `test_reconnect_ivl`: fail (exit 1)
 - `test_socks`: timeout (exit 137)
-- `test_connect_null_fuzzer`: skip (exit 77)
-- `test_bind_null_fuzzer`: skip (exit 77)
-- `test_connect_fuzzer`: skip (exit 77)
-- `test_bind_fuzzer`: skip (exit 77)
 
 ## Changes
 
@@ -28,6 +24,9 @@ Entries that did not pass:
 
 ## Reproduce
 
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
+
 ```
-python -m portpilot port libzmq https://github.com/zeromq/libzmq.git v4.3.5 --cmake=-DBUILD_TESTS=ON --cmake=-DWITH_LIBSODIUM=OFF
+python -m portpilot replay libzmq
 ```

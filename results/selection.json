@@ -1,0 +1,33 @@
+{
+  "cpu": "x86_64",
+  "runs": {
+    "backward-cpp": "final1",
+    "check": null,
+    "civetweb": "c1",
+    "cmocka": null,
+    "cyclonedds": null,
+    "fmt": "final1",
+    "googletest": null,
+    "json-c": "final2",
+    "libarchive": "triage_libarchive_1",
+    "libcbor": "fw2",
+    "libcoap": null,
+    "libzmq": "final1",
+    "mbedtls": "final1",
+    "msgpack-c": "fw2",
+    "nng": "n2",
+    "open62541": "o2",
+    "osqp": "triage_osqp_1",
+    "paho-mqtt-c": null,
+    "ruckig": "final1",
+    "spdlog": "final1",
+    "uriparser": "fw2",
+    "wolfssl": "final1",
+    "yaml-cpp": "final1"
+  },
+  "folded_build_candidate": {
+    "port": "civetweb",
+    "file": "cmake/DetermineTargetArchitecture.cmake"
+  },
+  "video_at_recording": {"ports": 20, "pass": 1130, "total": 1469}
+}

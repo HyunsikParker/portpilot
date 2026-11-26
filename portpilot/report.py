@@ -8,14 +8,17 @@ and QNX performance results are not published.
 import argparse
 import html
 import json
+import os
 import re
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .agent import build_candidate
+from .target import VERDICTS, library_coverage, parse_serial, serial_finished
 
 CPUS = ("x86_64", "aarch64le")
-VERDICTS = ("PASS", "FAIL", "TIMEOUT", "SKIP")
+ROOT = Path(__file__).resolve().parent.parent
 
 CSS = """
 :root { --ink:#1b1b1b; --muted:#5d5d5d; --line:#d9d9d6; --paper:#fbfbf9; --panel:#f1f1ee; --ok:#1f6f43; --bad:#a1281e;
@@ -35,7 +38,9 @@ h2 { font-size: 17px; margin: 36px 0 10px; }
 .wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+thead th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+th.library { min-width: 150px; }
+th.library span { display: block; font-weight: 400; }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
 code, .mono { font: 13px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
@@ -54,7 +59,7 @@ pre .add { color: var(--ok); } pre .del { color: var(--bad); } pre .hunk { color
 .tag { display: inline-block; padding: 1px 7px; margin: 1px 2px 1px 0; border: 1px solid var(--line); border-radius: 10px;
        font-size: 12px; white-space: nowrap; }
 .tag.ai { border-color: var(--ok); color: var(--ok); }
-meter { width: 64px; height: 8px; vertical-align: middle; margin-right: 6px; }
+a { color: inherit; text-underline-offset: 2px; }
 """
 
 
@@ -87,26 +92,77 @@ def esc(s):
     return html.escape(scrub(s), quote=True)
 
 
-def load(runs: Path):
+def run_entry(run, name, record, serial):
+    return {"cpu": run["cpu"], "tag": run["tag"], "run_id": run.get("run_id"), "config": run.get("config"),
+            "results": [r for r in run["results"] if r["library"] == name], "coverage": library_coverage(run, name),
+            "record": record, "serial": serial if serial.is_file() else None}
+
+
+def load(runs: Path, tags=()):
+    """Select one run per library. An explicitly listed tag takes precedence over earlier listed tags."""
     ports = {}
     for f in sorted(runs.glob("*/report_*.json")):
         r = json.loads(f.read_text())
         ports.setdefault(r["name"], {})[r["cpu"]] = r
-    tests = {}
-    for f in sorted(runs.glob("target_*.json"), key=lambda p: p.stat().st_mtime):
+    selected = {}
+    paths = [runs / f"target_x86_64_{tag}.json" for tag in tags] if tags else sorted(runs.glob("target_*.json"))
+    for f in paths:
         t = json.loads(f.read_text())
-        if t.get("rejected") or t.get("pending_review") or t.get("tag", "").startswith(("dbg", "first")):
+        t.setdefault("tag", f.stem.removeprefix(f"target_{t['cpu']}_"))
+        if t.get("rejected") or t.get("pending_review"):
             continue
-        for res in t.get("results", []):   # a later run replaces earlier results test by test
-            entry = tests.setdefault(res["library"], {"cpu": t["cpu"], "by_test": {}})
-            entry["by_test"][res["test"]] = res
-    for entry in tests.values():
-        entry["results"] = list(entry.pop("by_test").values())
+        config = t.get("config") or {}
+        if not tags and (t["tag"].startswith(("dbg", "first")) or config.get("only") or config.get("pre")):
+            continue
+        selected[t["tag"]] = (t, f)
+    tests = {}
+    ordered = (selected[tag] for tag in tags if tag in selected) if tags else sorted(selected.values(), key=lambda item: (
+        item[0].get("started_at", ""), item[0]["tag"]))
+    for t, f in ordered:
+        serial = runs / "target" / f"serial_{t['cpu']}_{t['tag']}.log"
+        for name in t.get("libraries", sorted({r["library"] for r in t["results"]})):
+            tests[name] = run_entry(t, name, f, serial)
     return ports, tests
 
 
+def load_recorded(root=ROOT):
+    archive = root / "results"
+    selection = json.loads((archive / "selection.json").read_text(encoding="utf-8"))
+    recipes = {}
+    for path in sorted((root / "ports").glob("*/recipe.json")):
+        recipe = json.loads(path.read_text(encoding="utf-8"))
+        recipes[recipe["name"]] = recipe
+    if recipes.keys() != selection["runs"].keys():
+        raise ValueError("results/selection.json must specify a run tag or null for every recipe")
+
+    ports, runs, tests = {}, {}, {}
+    cpu = selection["cpu"]
+    for name, recipe in recipes.items():
+        ports[name] = {
+            arch: {"result": settings["result"], "round_count": settings["rounds"], "fixes": settings["fixes"],
+                   "ref": recipe["ref"], "url": recipe["url"], "rounds": []}
+            for arch, settings in recipe["cpus"].items()
+        }
+        tag = selection["runs"][name]
+        if not tag:
+            continue
+        record, serial = archive / f"target_{cpu}_{tag}.json", archive / f"serial_{cpu}_{tag}.log"
+        if tag not in runs:
+            t = json.loads(record.read_text(encoding="utf-8"))
+            if (t["tag"], t["cpu"]) != (tag, cpu) or t.get("rejected"):
+                raise ValueError(f"unexpected run identity or rejected result for {tag}")
+            text = serial.read_text(encoding="utf-8", errors="replace")
+            t["results"] = parse_serial(text)
+            t["finished"] = t["finished"] and serial_finished(text)
+            runs[tag] = t
+        if name not in runs[tag]["libraries"]:
+            raise ValueError(f"{name} was not staged in {tag}")
+        tests[name] = run_entry(runs[tag], name, record, serial)
+    return ports, tests, recipes, selection
+
+
 def fixes_applied(report):
-    seen = []
+    seen = list(report.get("fixes", []))
     for rnd in report["rounds"]:
         for item in rnd.get("matched_rules", []) + rnd.get("patches", []) + rnd.get("fixes", []):
             if item not in seen:
@@ -115,7 +171,7 @@ def fixes_applied(report):
 
 
 def rounds_text(report):
-    n = len(report["rounds"])
+    n = report.get("round_count", len(report["rounds"]))
     return f"{n} round" + ("" if n == 1 else "s")
 
 
@@ -127,15 +183,37 @@ def build_cell(report):
     return f'<td class="bad nowrap">needs patch <span class="muted">· {rounds_text(report)}</span></td>'
 
 
-def test_cell(entry):
+def verdict_cells(entry):
     if not entry:
-        return '<td class="muted">not run</td>'
-    counts = {v: sum(1 for r in entry["results"] if r["verdict"] == v) for v in VERDICTS}
-    total = sum(counts.values())
-    cls = "ok" if counts["PASS"] == total else ("warn" if counts["PASS"] else "bad")
-    extra = ", ".join(f"{counts[v]} {v.lower()}" for v in ("FAIL", "TIMEOUT", "SKIP") if counts[v])
-    return (f'<td class="num {cls}"><meter min="0" max="{total}" value="{counts["PASS"]}"></meter> '
-            f'{counts["PASS"]}/{total} pass{(" · " + esc(extra)) if extra else ""}</td>')
+        return ["—"] * (len(VERDICTS) + 1)
+    counts = Counter(r["verdict"] for r in entry["results"])
+    return [str(counts[v]) for v in VERDICTS] + [str(entry["coverage"]["unreported"])]
+
+
+def run_links(entry, relative_to, html_output=False):
+    if not entry:
+        return "Not run"
+    link = html_link if html_output else md_link
+    links = [link(entry["tag"], entry["record"], relative_to)]
+    if entry["serial"]:
+        links.append(link("serial", entry["serial"], relative_to))
+    return " · ".join(links)
+
+
+def html_link(label, path, relative_to):
+    return f'<a href="{esc(Path(os.path.relpath(path, relative_to)).as_posix())}">{esc(label)}</a>'
+
+
+def md_link(label, path, relative_to):
+    return f'[{label}]({Path(os.path.relpath(path, relative_to)).as_posix()})'
+
+
+def port_links(name, recipe, relative_to, html_output=False):
+    root = ROOT / "ports" / name
+    link = html_link if html_output else md_link
+    patch = recipe.get("patch")
+    return link("recipe", root / "recipe.json", relative_to) + (" · " + link("patch", root / patch, relative_to) if patch
+                                                                 else " · no patch")
 
 
 def diff_html(path):
@@ -199,27 +277,50 @@ def ai_tag(reps):
     return (" " + " ".join(tags)) if tags else ""
 
 
-def page(ports, tests, generated, runs):
+def statistics(ports, tests):
+    both = sum(all(reps.get(c, {}).get("result") == "built" for c in CPUS) for reps in ports.values())
+    verdicts = Counter(r["verdict"] for entry in tests.values() for r in entry["results"])
+    return both, len(tests), verdicts, sum(verdicts.values())
+
+
+def page(ports, tests, generated, runs, *, recipes=None, selection=None, relative_to=None):
+    relative_to = relative_to or runs
     names = sorted(set(ports) | set(tests), key=str.lower)
-    built = {cpu: sum(1 for n in names if ports.get(n, {}).get(cpu, {}).get("result") == "built") for cpu in CPUS}
-    all_results = [r for n in names for r in tests.get(n, {}).get("results", [])]
-    passed = sum(1 for r in all_results if r["verdict"] == "PASS")
+    both, tested, counts, total = statistics(ports, tests)
     ai_all = [a for n in names for r in ports.get(n, {}).values() for rnd in r["rounds"] for a in rnd.get("ai", [])]
-    ai_kept = sum(1 for a in ai_all if build_candidate(a))
-    triage_all = [t for n in names for r in ports.get(n, {}).values() for t in r.get("triage", [])]
-    triage_gain = sum(t.get("passed_after", 0) - t.get("passed_before", 0) for t in triage_all if t.get("accepted"))
+    if selection:
+        n_recipes = sum(build_candidate(a) for rec in recipes.values() for a in rec["ai_patches"])
+        extra = selection["folded_build_candidate"]
+        patch = html_link("CivetWeb patch", ROOT / "ports" / extra["port"] / recipes[extra["port"]]["patch"], relative_to)
+        video = selection["video_at_recording"]
+        notes = (f'<p>Arm (aarch64le) was build-only. The demo video shows {video["ports"]} ports and '
+                 f'{video["pass"]:,} of {video["total"]:,} passing entries at recording time.</p>'
+                 '<p>One recorded x86_64 QEMU run per tested port. The counts are read from the selected serial logs; '
+                 'the original JSON is linked as recorded. The parser recovers an interleaved PASS marker in both '
+                 'Mbed TLS and nng. No target was run to generate this page.</p>'
+                 f'<p>AI build history: {n_recipes + 1} candidate changes kept for build progress. '
+                 f'The recipes list {n_recipes} retained build rounds; an earlier architecture-selection change in '
+                 f'<code>{esc(extra["file"])}</code> is folded into the {patch}. '
+                 'These are build candidates, not target acceptances.</p>')
+    else:
+        notes = (f'<p>Arm is build-only. Kept for build progress: {sum(build_candidate(a) for a in ai_all)} '
+                 'AI build candidates. Each row shows one target run; use <code>--run</code> to select the exact tags.</p>')
     rows, details = [], []
     for n in names:
         reps = ports.get(n, {})
         any_rep = reps.get("x86_64") or next(iter(reps.values()), None)
         ref = esc(any_rep["ref"]) if any_rep else ""
-        fx = fixes_applied(reps["x86_64"]) if reps.get("x86_64") else []
-        rows.append(f'<tr><td><b>{esc(n)}</b> <span class="muted mono">{ref}</span></td>'
-                    + "".join(build_cell(reps.get(c)) for c in CPUS) + test_cell(tests.get(n))
-                    + "<td>" + (" ".join(f'<span class="tag">{esc(short(f))}</span>' for f in fx)
-                                + ai_tag(reps) or "<span class=muted>none</span>") + "</td></tr>")
+        entry = tests.get(n)
+        links = (port_links(n, recipes[n], relative_to, html_output=True) if recipes else
+                 " ".join(f'<span class="tag">{esc(short(f))}</span>' for f in fixes_applied(any_rep or {"rounds": []}))
+                 + ai_tag(reps))
+        rows.append(f'<tr><th scope="row" class="library"><a href="#port-{esc(n)}">{esc(n)}</a> '
+                    f'<span class="muted mono">{ref}</span></th>'
+                    + "".join(build_cell(reps.get(c)) for c in CPUS)
+                    + "".join(f'<td class="num">{v}</td>' for v in verdict_cells(entry))
+                    + f'<td>{run_links(entry, relative_to, html_output=True)}</td><td>{links or "—"}</td></tr>')
         body = []
-        for cpu, rep in reps.items():
+        for cpu, rep in reps.items() if not selection else []:
             body.append(f'<p class="muted">{esc(cpu)} · <a href="{esc(rep["url"])}">{esc(rep["url"])}</a></p>')
             body += [round_html(i + 1, r, runs / n) for i, r in enumerate(rep["rounds"])]
         for rep in reps.values():
@@ -231,43 +332,67 @@ def page(ports, tests, generated, runs):
                             f'{t.get("passed_before", "?")} → {t.get("passed_after", "?")} · '
                             f'<b class="{"ok" if verdict == "kept" else "bad"}">{verdict}</b></p>'
                             + diff_html(runs / n / f'ai_roundt{t["round"]}.patch') + '</div>')
-        failing = [r for r in tests.get(n, {}).get("results", []) if r["verdict"] != "PASS"]
+        if recipes:
+            recipe = recipes[n]
+            body.append(f'<p>Upstream: <a href="{esc(recipe["url"])}">{esc(recipe["url"])}</a></p>')
+        if entry:
+            cov = entry["coverage"]
+            body.append(f'<p>Target run: {run_links(entry, relative_to, html_output=True)}. '
+                        f'Staged: {cov["scheduled"]}; unreported: {cov["unreported"]}.</p>')
+            if entry.get("run_id"):
+                body.append(f'<p>Run ID: <code>{esc(entry["run_id"])}</code> · Runner settings: '
+                            f'<code>{esc(json.dumps(entry["config"], sort_keys=True))}</code></p>')
+            for key, label in (("missing", "Missing"), ("unexpected", "Unexpected"), ("duplicates", "Duplicate markers"),
+                               ("disabled", "Disabled or unstaged"), ("host_only", "Host only")):
+                if cov[key]:
+                    body.append(f'<p>{label}: <code>{esc(", ".join(cov[key]))}</code></p>')
+            if not cov["complete"]:
+                body.append('<p class="warn">The run did not report every staged test exactly once.</p>')
+        else:
+            body.append('<p>No selected target run.</p>')
+        failing = [r for r in (entry or {}).get("results", []) if r["verdict"] not in ("PASS", "SKIP")]
         if failing:
             body.append("<p><b>Tests that did not pass on the target</b></p>")
             for r in failing:
                 body.append(f'<p class="mono">{esc(r["test"])} · {esc(r["verdict"])} (exit {r["rc"]})</p>')
-                if r.get("log"):
+                if r.get("log") and not selection:
                     body.append("<pre>" + esc("\n".join(r["log"][-12:])) + "</pre>")
-        details.append(f"<details><summary>{esc(n)}</summary>{''.join(body)}</details>")
+        details.append(f'<details id="port-{esc(n)}"><summary>{esc(n)}</summary>{"".join(body)}</details>')
+    source = ("Source: published recipes, " + html_link("run selection", runs / "selection.json", relative_to)
+              + " and the original result files." if selection else
+              f"Generated {esc(generated)} from the selected port and target reports.")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PortPilot report</title><style>{CSS}</style></head><body><main>
 <h1>PortPilot port report</h1>
-<p class="lede">Open-source C and C++ libraries ported to QNX 8.0 by PortPilot: built with the QNX SDP 8.0 toolchain
-(qcc, GCC 12.2) for x86_64 and aarch64le, then each project's own CTest suite run on a QNX 8.0 x86_64 QEMU target.</p>
+<p class="lede">Open-source C and C++ libraries built with QNX SDP 8.0 (qcc, GCC 12.2). Test verdicts are from the
+projects' own CTest entries staged on a QNX 8.0 x86_64 QEMU target.</p>
 <div class="facts">
-<div><b>{len(names)}</b><span>libraries</span></div>
-<div><b>{built["x86_64"]}</b><span>built for x86_64</span></div>
-<div><b>{built["aarch64le"]}</b><span>built for aarch64le</span></div>
-<div><b>{passed}/{len(all_results)}</b><span>CTest entries passed on the target</span></div>
-<div><b>{ai_kept}/{len(ai_all)}</b><span>AI build candidates</span></div>
-<div><b>+{triage_gain}</b><span>tests fixed by triage on QNX</span></div>
+<div><b>{both}</b><span>built for both architectures</span></div>
+<div><b>{tested}</b><span>ports run on x86_64 QEMU</span></div>
+<div><b>{len(names) - tested}</b><span>ports not run</span></div>
+<div><b>{counts['PASS']:,}/{total:,}</b><span>reported entries passed</span></div>
 </div>
+<p>{' · '.join(f'{counts[v]:,} {v}' for v in VERDICTS)}. SKIP is a recorded verdict; it is not a PASS.</p>
+{notes}
 <h2>Libraries</h2>
 <div class="wrap"><table>
-<thead><tr><th>Library</th><th>x86_64</th><th>aarch64le</th><th>Tests on QNX target</th><th>Fixes applied</th></tr></thead>
+<thead><tr><th scope="col">Library</th><th scope="col">x86_64</th><th scope="col">aarch64le</th>
+{''.join(f'<th scope="col">{v}</th>' for v in VERDICTS)}<th scope="col">Unreported</th>
+<th scope="col">Target run (JSON · serial)</th><th scope="col">{'Recipe and patch' if recipes else 'Fixes applied'}</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div>
 <h2>Details</h2>
 {''.join(details)}
-<footer>Generated {esc(generated)} from runs/*/report_*.json and runs/target_*.json.</footer>
+<footer>{source}</footer>
 </main></body></html>
 """
 
 
-def markdown(ports, tests):
+def markdown(ports, tests, recipes=None, relative_to=ROOT):
     """The results table for the README: one row per library."""
-    rows = ["| Library | Version | x86_64 | aarch64le | Tests on the QNX 8.0 target | Changes |",
-            "|---|---|---|---|---|---|"]
+    last = "Recipe / patch" if recipes else "Changes"
+    rows = [f"| Port | x86_64 | aarch64le | {' | '.join(VERDICTS)} | Unreported | Target run (JSON · serial) | {last} |",
+            "|---|---|---|---:|---:|---:|---:|---:|---|---|"]
     for n in sorted(set(ports) | set(tests), key=str.lower):
         reps = ports.get(n, {})
         rep = reps.get("x86_64") or next(iter(reps.values()), None)
@@ -275,50 +400,49 @@ def markdown(ports, tests):
         for cpu in CPUS:
             r = reps.get(cpu)
             cells.append("-" if not r else ("built" if r["result"] == "built" else "needs patch"))
-        entry = tests.get(n)
-        if entry:
-            res = entry["results"]
-            passed = sum(1 for r in res if r["verdict"] == "PASS")
-            test_cell = f"{passed}/{len(res)} pass"
+        cells += verdict_cells(tests.get(n)) + [run_links(tests.get(n), relative_to)]
+        if recipes:
+            cells.append(port_links(n, recipes[n], relative_to))
         else:
-            test_cell = "-"
-        changes = []
-        for f in (fixes_applied(rep) if rep else []):
-            if short(f) not in changes:
-                changes.append(short(f))
-        ai = sum(1 for r in reps.values() for rnd in r["rounds"] for a in rnd.get("ai", []) if build_candidate(a))
-        tri = sum(1 for r in reps.values() for t in r.get("triage", []) if t.get("accepted"))
-        if ai:
-            changes.append(f"AI build candidate ×{ai}")
-        if tri:
-            changes.append(f"AI test fix ×{tri}")
-        rows.append(f"| {n} | {rep['ref'] if rep else ''} | {cells[0]} | {cells[1]} | {test_cell} | "
-                    f"{'; '.join(changes) if changes else 'none'} |")
+            changes = dict.fromkeys(short(f) for f in fixes_applied(rep or {"rounds": []}))
+            cells.append("; ".join(changes) or "none")
+        label = f"{n} `{rep['ref']}`" if rep else n
+        rows.append(f"| {label} | {' | '.join(cells)} |")
     return "\n".join(rows) + "\n"
 
 
 def update_readme(readme, table):
-    text = readme.read_text()
+    text = readme.read_text(encoding="utf-8")
     begin, end = "<!-- results:begin -->", "<!-- results:end -->"
     if begin not in text or end not in text:
         raise SystemExit(f"{readme} has no {begin} ... {end} block")
     head, rest = text.split(begin, 1)
     _, tail = rest.split(end, 1)
-    readme.write_text(head + begin + "\n" + table + end + tail)
+    readme.write_text(head + begin + "\n" + table + end + tail, encoding="utf-8")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--runs", default=str(Path(__file__).resolve().parent.parent / "runs"))
+    ap.add_argument("--runs", type=Path, help="directory containing live run reports (default: runs/)")
+    ap.add_argument("--run", action="append", default=[], help="exact live run tag to include; repeat in precedence order")
+    ap.add_argument("--recorded", action="store_true", help="rebuild the public snapshot from results/selection.json")
     ap.add_argument("--out")
     ap.add_argument("--readme", help="also rewrite the results block of this README")
     a = ap.parse_args()
-    runs = Path(a.runs)
-    ports, tests = load(runs)
+    if a.recorded and (a.runs or a.run):
+        ap.error("--recorded cannot be used with --runs or --run")
+    runs = ROOT / "results" if a.recorded else (a.runs or ROOT / "runs")
+    if a.recorded:
+        ports, tests, recipes, selection = load_recorded()
+    else:
+        ports, tests = load(runs, a.run)
+        recipes = selection = None
     out = Path(a.out) if a.out else runs / "report.html"
-    out.write_text(page(ports, tests, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), runs))
+    out.write_text(page(ports, tests, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), runs,
+                        recipes=recipes, selection=selection, relative_to=out.parent), encoding="utf-8")
     if a.readme:
-        update_readme(Path(a.readme), markdown(ports, tests))
+        readme = Path(a.readme)
+        update_readme(readme, markdown(ports, tests, recipes=recipes, relative_to=readme.parent))
     print(out)
 
 

@@ -6,9 +6,9 @@ Upstream: https://github.com/nanomsg/nng.git
 
 - aarch64le: built in 1 build round(s)
 - x86_64: built in 2 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 53 of 63 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 54 of 64 reported CTest entries passed (54 PASS, 4 FAIL, 6 TIMEOUT, 0 SKIP; 0 unreported). Run: [n2](../../results/target_x86_64_n2.json) · [serial](../../results/serial_x86_64_n2.log).
 
-Entries that did not pass:
+Failures and timeouts:
 
 - `nng.platform.resolver_test`: fail (exit 1)
 - `nng.platform.udp_test`: fail (exit 1)
@@ -27,6 +27,9 @@ Entries that did not pass:
 
 ## Reproduce
 
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
+
 ```
-python -m portpilot port nng https://github.com/nanomsg/nng.git v2.1.0 --cmake=-DNNG_TESTS=ON --cmake=-DNNG_TOOLS=ON --cmake=-DNNG_POLLQ_POLLER=select
+python -m portpilot replay nng
 ```

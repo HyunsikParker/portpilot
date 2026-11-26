@@ -6,6 +6,7 @@ Upstream: https://gitlab.com/cmocka/cmocka.git
 
 - aarch64le: built in 1 build round(s)
 - x86_64: built in 1 build round(s)
+- Target tests: not run
 
 ## Changes
 
@@ -13,6 +14,9 @@ Upstream: https://gitlab.com/cmocka/cmocka.git
 
 ## Reproduce
 
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
+
 ```
-python -m portpilot port cmocka https://gitlab.com/cmocka/cmocka.git cmocka-2.0.2 --cmake=-DBUILD_SHARED_LIBS=OFF --cmake=-DWITH_EXAMPLES=OFF --install
+python -m portpilot replay cmocka
 ```

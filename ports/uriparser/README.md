@@ -6,7 +6,7 @@ Upstream: https://github.com/uriparser/uriparser.git
 
 - aarch64le: built in 2 build round(s)
 - x86_64: built in 2 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 1 of 1 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 1 of 1 reported CTest entries passed (1 PASS, 0 FAIL, 0 TIMEOUT, 0 SKIP; 0 unreported). Run: [fw2](../../results/target_x86_64_fw2.json) · [serial](../../results/serial_x86_64_fw2.log).
 
 ## Changes
 
@@ -15,8 +15,9 @@ Upstream: https://github.com/uriparser/uriparser.git
 
 ## Reproduce
 
-Port googletest first with `--install` (see ports/googletest/); the build finds it in the build host's stage directory.
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
 
 ```
-python -m portpilot port uriparser https://github.com/uriparser/uriparser.git uriparser-1.0.3 --cmake=-DURIPARSER_BUILD_TESTS=ON --cmake=-DURIPARSER_BUILD_DOCS=OFF --needs googletest
+python -m portpilot replay uriparser
 ```

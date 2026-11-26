@@ -6,9 +6,9 @@ Upstream: https://github.com/civetweb/civetweb.git
 
 - aarch64le: built in 3 build round(s)
 - x86_64: built in 4 build round(s)
-- tests on a QNX 8.0 x86_64 QEMU target: 43 of 50 CTest entries pass
+- QNX 8.0 x86_64 QEMU: 43 of 50 reported CTest entries passed (43 PASS, 6 FAIL, 1 TIMEOUT, 0 SKIP; 0 unreported). Run: [c1](../../results/target_x86_64_c1.json) · [serial](../../results/serial_x86_64_c1.log).
 
-Entries that did not pass:
+Failures and timeouts:
 
 - `test-publicserver-check-test-environment`: fail (exit 1)
 - `test-publicserver-minimal-http-client`: fail (exit 1)
@@ -23,13 +23,14 @@ Entries that did not pass:
 - replayed civetweb.patch
 - configure with CMAKE_POLICY_VERSION_MINIMUM=3.5 (old cmake_minimum_required)
 - sockets
-- AI patch round 1 (claude-opus-5-5): unittest/CMakeLists.txt - kept
-- test triage round 1 (claude-opus-5-5):  - passing tests ? -> ?, reverted
+- AI patch round 1 (claude-opus-5-5): unittest/CMakeLists.txt - build candidate
+- test triage round 1 (claude-opus-5-5): UNFIXABLE
 
 ## Reproduce
 
-Port check first with `--install` (see ports/check/); the build finds it in the build host's stage directory.
+Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,
+builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.
 
 ```
-python -m portpilot port civetweb https://github.com/civetweb/civetweb.git v1.16 --cmake=-DCIVETWEB_ENABLE_SSL=OFF --cmake=-DCIVETWEB_BUILD_TESTING=ON --ai 1 --needs check
+python -m portpilot replay civetweb
 ```

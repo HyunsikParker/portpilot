@@ -9,10 +9,11 @@ usage: python -m portpilot export <name> [<name> ...]
 import argparse
 import json
 import shutil
+from collections import Counter
 from pathlib import Path
 
 from .agent import build_candidate
-from .report import fixes_applied, load, scrub
+from .report import VERDICTS, fixes_applied, load, run_links, scrub
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -40,21 +41,26 @@ def recipe(name, reps):
     return rec
 
 
-def readme(rec, tests):
+def readme(rec, tests, dest=None):
+    dest = dest or ROOT / "ports" / rec["name"]
     cmd = f"python -m portpilot replay {rec['name']}"
     lines = [f"# {rec['name']} {rec['ref']} on QNX 8.0", "", f"Upstream: {rec['url']}", "", "## Result", ""]
     for cpu, c in rec["cpus"].items():
         lines.append(f"- {cpu}: {c['result']} in {c['rounds']} build round(s)")
     if tests:
         res = tests["results"]
-        passed = sum(1 for r in res if r["verdict"] == "PASS")
-        lines.append(f"- tests on a QNX 8.0 x86_64 QEMU target: {passed} of {len(res)} CTest entries pass")
-        failing = [r for r in res if r["verdict"] != "PASS"]
+        counts = Counter(r["verdict"] for r in res)
+        verdicts = ", ".join(f"{counts[v]} {v}" for v in VERDICTS)
+        lines.append(f"- QNX 8.0 x86_64 QEMU: {counts['PASS']} of {len(res)} reported CTest entries passed "
+                     f"({verdicts}; {tests['coverage']['unreported']} unreported). Run: {run_links(tests, dest)}.")
+        failing = [r for r in res if r["verdict"] in ("FAIL", "TIMEOUT")]
         if failing:
-            lines += ["", "Entries that did not pass:", ""]
+            lines += ["", "Failures and timeouts:", ""]
             lines += [f"- `{r['test']}`: {r['verdict'].lower()} (exit {r['rc']})" for r in failing[:30]]
             if len(failing) > 30:
                 lines.append(f"- ... {len(failing) - 30} more")
+    else:
+        lines.append("- Target tests: not run")
     lines += ["", "## Changes", ""]
     fixes = rec["cpus"].get("x86_64", next(iter(rec["cpus"].values())))["fixes"]
     lines += [f"- {f}" for f in fixes]
@@ -66,8 +72,8 @@ def readme(rec, tests):
     for t in rec["triage"]:
         state = ("kept" if t.get("accepted") else "manual review" if t.get("review") else
                  "UNFIXABLE" if t.get("unfixable") else "reverted" if t.get("applied") else "not applied")
-        lines.append(f"- test triage round {t['round']} ({t.get('model', '?')}): {', '.join(t.get('files', []))} - "
-                     f"passing tests {t.get('passed_before', '?')} -> {t.get('passed_after', '?')}, {state}")
+        count = (f", recorded PASS {t['passed_before']} → {t['passed_after']}" if "passed_before" in t else "")
+        lines.append(f"- test triage round {t['round']} ({t.get('model', '?')}): {state}{count}")
     lines += ["", "## Reproduce", ""]
     lines += ["Run this from the PortPilot checkout on the Windows build host. Replay uses the saved recipe and patch,",
               "builds any dependencies first, and does not call a model. Add `--plan` to inspect it without the SDP.", ""]
@@ -91,7 +97,7 @@ def export(names, runs=ROOT / "runs", dest=ROOT / "ports"):
             shutil.copyfile(patch, out / f"{n}.patch")
         else:
             (out / patch.name).unlink(missing_ok=True)
-        (out / "README.md").write_text(scrub(readme(rec, tests.get(n))))
+        (out / "README.md").write_text(scrub(readme(rec, tests.get(n), out)), encoding="utf-8")
         ai = sorted((runs / n).glob("ai_round*"))
         if ai:   # the model's prompts, answers and patches, so every AI change can be audited
             (out / "ai").mkdir(exist_ok=True)
