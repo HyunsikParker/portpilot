@@ -2,6 +2,8 @@
 
 Before an industrial-controller team rolls out an OPC UA library update, it can test the new library on its deployment OS while hardware integration is still pending. In PortPilot's recorded QNX 8.0 x86_64 QEMU run, **open62541 passed 127 of 146 test entries**. The other 18 failed and one timed out. Those results give the team a list to investigate before taking the update to hardware. This run does not show whether the controller meets real-time deadlines or whether OPC UA works across the full deployment network.
 
+The tutorial server also kept a variable's value between two client sessions in an isolated guest. [Run the OPC UA loopback example](examples/open62541-loopback/README.md).
+
 PortPilot is a host tool for cross-building open-source C and C++ libraries and running their own CTest entries on a QNX target. It records the build options, source changes and target verdicts so a second developer can review or replay a port.
 
 **Recorded coverage: 23 ports built for both x86_64 and Arm (aarch64le); 17 ran on x86_64 QEMU. Arm was build-only.**

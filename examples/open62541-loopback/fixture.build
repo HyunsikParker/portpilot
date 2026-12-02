@@ -1,0 +1,9 @@
+[num_sectors=131072]
+[uid=0 gid=0 dperms=755 perms=755]
+[type=dir] lib
+tutorial_server_variable = tutorial_server_variable
+check_server_client_readwrite = check_server_client_readwrite
+check_client_highlevel_readwrite = check_client_highlevel_readwrite
+probe = probe
+run.sh = run.sh
+lib/libcheck.so.0 = libcheck.so.0.15.2
