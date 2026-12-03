@@ -14,6 +14,8 @@ Neither run shows whether the controller meets real-time deadlines or whether OP
 - Target: x86_64 QEMU, with a system image built by `mkqnximage --type=qemu`
 - Toolchain: `qcc` (GCC 12.2.0), CMake and Ninja
 
+Of the 23 libraries, only libzmq, GoogleTest and Check had a recipe in the public [qnx-ports build files](https://github.com/qnx-ports/build-files) when they were checked on 2026-11-03.
+
 ## Quickstart
 
 ### Inspect a replay without the SDP
