@@ -4,7 +4,7 @@ PortPilot is a host tool for cross-building open-source C and C++ libraries and 
 
 When an industrial controller runs QNX for its real-time control loop, its OPC UA, TLS and messaging code still comes from open-source projects. Before the controller team rolls out an OPC UA library update, it can test the new library on its deployment OS while hardware integration is still pending. In PortPilot's recorded QNX 8.0 x86_64 QEMU run, **open62541 passed 127 of 146 test entries**. The other 18 failed and one timed out. Those results give the team a list to investigate before taking the update to hardware.
 
-A second check runs an OPC UA exchange inside one QNX guest with its network adapter disabled. The open62541 tutorial server exposes an Int32 variable, and two client processes connect to it in turn over the loopback address. The first reads 43, writes 71 and reads it back; the second reads 71 and restores 43. Upstream's two read/write suites then pass 23 and 25 checks with no failures or errors. [Run the OPC UA loopback example](examples/open62541-loopback/README.md).
+A second check, run on 2026-12-02, exercised OPC UA inside one QNX guest with its network adapter disabled. The open62541 tutorial server exposed an Int32 variable, and two client processes connected to it in turn over the loopback address. The first read 43, wrote 71 and read it back; the second read 71 and restored 43. Upstream's two read/write suites then passed 23 and 25 checks with no failures or errors. [Run the OPC UA loopback example](examples/open62541-loopback/README.md).
 
 Neither run shows whether the controller meets real-time deadlines or whether OPC UA works across the full deployment network.
 
