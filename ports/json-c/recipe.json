@@ -2,6 +2,7 @@
  "name": "json-c",
  "url": "https://github.com/json-c/json-c.git",
  "ref": "json-c-0.19-20260627",
+ "commit": "aa716cd8d663c976b99b0f30f102ee1d8ef63146",
  "subdir": ".",
  "cmake_args": [
   "-DBUILD_TESTING=ON"

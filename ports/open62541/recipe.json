@@ -2,6 +2,7 @@
  "name": "open62541",
  "url": "https://github.com/open62541/open62541.git",
  "ref": "v1.5.10",
+ "commit": "93c3bdfc9ea4718b503c6cbf57876237addd0f2c",
  "subdir": ".",
  "cmake_args": [
   "-DUA_BUILD_UNIT_TESTS=ON",

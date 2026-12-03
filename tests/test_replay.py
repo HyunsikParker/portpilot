@@ -36,6 +36,14 @@ def test_plan_uses_the_cpu_and_builds_dependencies_first():
     assert replay.plan("json-c", "x86_64")[0]["patch"] is None
 
 
+def test_tutorial_recipes_pin_the_commits_their_tags_resolved_to():
+    json_c, = replay.plan("json-c", "x86_64")
+    check, open62541 = replay.plan("open62541", "x86_64")
+    assert json_c["commit"] == "aa716cd8d663c976b99b0f30f102ee1d8ef63146"
+    assert open62541["commit"] == "93c3bdfc9ea4718b503c6cbf57876237addd0f2c"
+    assert check["commit"] is None
+
+
 def test_missing_declared_patch_fails_before_checkout(tmp_path):
     path = tmp_path / "osqp"
     path.mkdir()
