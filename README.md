@@ -111,7 +111,7 @@ The build history contains eight AI candidate changes kept for build progress. S
 
 ## How it was made
 
-PortPilot was written during the QNX Global Hackathon with Claude Code as a coding assistant. The AI stages saved their prompts, answers and diffs under `ports/<name>/ai/`. These are historical records; the current acceptance rules do not retroactively classify those runs.
+PortPilot was written during the QNX Global Hackathon with two AI coding assistants: Claude Code, and OpenAI Codex, which made the 2026-11-26 revision (replay, target acceptance rules, results reconciliation and the codelab rewrite) and the 2026-12-02 OPC UA loopback example. The AI stages saved their prompts, answers and diffs under `ports/<name>/ai/`. These are historical records; the current acceptance rules do not retroactively classify those runs.
 
 ## Licence
 
