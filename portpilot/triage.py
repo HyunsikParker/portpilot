@@ -298,6 +298,10 @@ def main():
     ap.add_argument("--run", required=True, help="tag of the target run whose failures to triage")
     ap.add_argument("--rounds", type=int, default=2)
     a = ap.parse_args()
+    for needed in (remote.LOCAL / a.name / "report_x86_64.json", remote.LOCAL / f"target_x86_64_{a.run}.json"):
+        if not needed.is_file():
+            ap.error(f"{needed} not found: build {a.name} with `replay` or `port` and run its tests with "
+                     f"`test {a.name} --tag {a.run}` first")
     print(json.dumps(triage(a.name, a.run, a.rounds), indent=1)[:3000])
 
 

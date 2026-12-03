@@ -432,6 +432,10 @@ def main():
     if a.recorded and (a.runs or a.run):
         ap.error("--recorded cannot be used with --runs or --run")
     runs = ROOT / "results" if a.recorded else (a.runs or ROOT / "runs")
+    for tag in a.run:
+        if not (runs / f"target_x86_64_{tag}.json").is_file():
+            ap.error(f"no target run tagged {tag!r} in {runs}; `python -m portpilot test <port> --tag {tag}` "
+                     "on the build host writes one")
     if a.recorded:
         ports, tests, recipes, selection = load_recorded()
     else:

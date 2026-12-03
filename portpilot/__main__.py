@@ -10,7 +10,7 @@
 """
 import sys
 
-from . import export, remote, replay, report, target, triage, vm
+from . import export, host, remote, replay, report, target, triage, vm
 
 COMMANDS = {"export": export.main, "port": remote.main, "replay": replay.main, "report": report.main,
             "triage": triage.main, "vm": vm.main}
@@ -20,11 +20,14 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] not in (*COMMANDS, "test"):
         sys.exit(__doc__)
     cmd = sys.argv.pop(1)
-    if cmd == "test":
-        sys.argv.insert(1, "run")
-        target.main()
-    else:
-        COMMANDS[cmd]()
+    try:
+        if cmd == "test":
+            sys.argv.insert(1, "run")
+            target.main()
+        else:
+            COMMANDS[cmd]()
+    except host.HostUnavailable as exc:
+        sys.exit(f"portpilot {cmd}: {exc}")
 
 
 if __name__ == "__main__":

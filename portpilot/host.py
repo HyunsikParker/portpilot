@@ -21,6 +21,19 @@ import tempfile
 from pathlib import Path, PureWindowsPath
 
 
+class HostUnavailable(RuntimeError):
+    """A build-host step started on a computer that is neither the Windows build host nor set up to drive one."""
+
+
+NO_HOST = ("this step runs on the Windows build host (QNX SDP 8.0, QEMU, Git, CMake, Ninja and Python). Run PortPilot "
+           "there, or set PORTPILOT_WORKER to drive that host from this computer (see portpilot/host.py). Without a "
+           "build host, `replay <port> --plan` and `report --recorded` still work.")
+
+
+def _windows():
+    return os.name == "nt"
+
+
 def _settings():
     env = {}
     f = Path(".portpilot.env")
@@ -55,8 +68,12 @@ class Host:
     def get(self, remote, local):
         raise NotImplementedError
 
+    def check(self):
+        """Raise HostUnavailable before any step that needs the build host, so that nothing is written first."""
+
     def run_bat(self, text, remote, timeout=7200):
         """Copy a batch file to the build host and run it; returns its output."""
+        self.check()
         local = Path(tempfile.mkdtemp(prefix="portpilot-")) / PureWindowsPath(remote).name
         local.write_text(text.replace("\r\n", "\n").replace("\n", "\r\n"), newline="")
         self.put(local, remote)
@@ -64,16 +81,25 @@ class Host:
 
 
 class LocalHost(Host):
+    def check(self):
+        # On macOS or Linux a Windows path such as C:\Users\...\work\x.bat is one ordinary file name: copying
+        # to it would leave stray files in the current directory before PowerShell is found missing.
+        if not _windows():
+            raise HostUnavailable(NO_HOST)
+
     def ps(self, script, timeout=7200):
+        self.check()
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
                            capture_output=True, text=True, timeout=timeout)
         return r.stdout + r.stderr
 
     def put(self, local, remote):
+        self.check()
         Path(remote).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(local, remote)
 
     def get(self, remote, local):
+        self.check()
         if Path(remote).exists():
             shutil.copyfile(remote, local)
 
