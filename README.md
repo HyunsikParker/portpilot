@@ -16,6 +16,14 @@ Neither run shows whether the controller meets real-time deadlines or whether OP
 
 Of the 23 libraries, only libzmq, GoogleTest and Check had a recipe in the public [qnx-ports build files](https://github.com/qnx-ports/build-files) when they were checked on 2026-11-03.
 
+## Where to see the QNX connection
+
+- [`portpilot/scaffold.py`](portpilot/scaffold.py): the CMake toolchain file that drives QNX SDP 8.0's `qcc` and `q++` for x86_64 or aarch64le.
+- [`portpilot/vm.py`](portpilot/vm.py) and [`vm/post_start.custom`](vm/post_start.custom): the QNX 8.0 QEMU image built with `mkqnximage`, and the boot hook that runs the staged tests and powers the guest off.
+- [`portpilot/target.py`](portpilot/target.py): the QNX6 test disk built with `mkqnx6fsimg`, the script the guest runs (one `PPTEST` line per test; `pidin` for hangs, the `dumper` core file and `slog2info` for crashes) and the parser for its serial output.
+- [`results/`](results/): the guest serial logs (`serial_x86_64_*.log`) and the verdicts parsed from them.
+- [`examples/open62541-loopback/`](examples/open62541-loopback/README.md): an OPC UA server and two clients on one QNX 8.0 guest.
+
 ## Quickstart
 
 ### Inspect a replay without the SDP
