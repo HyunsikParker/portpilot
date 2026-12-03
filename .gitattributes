@@ -1,0 +1,4 @@
+# Check out every file byte for byte on every platform, whatever core.autocrlf says.
+# The boot hook and guest scripts run under the QNX shell, and the port patches must
+# apply to upstream sources checked out with LF line endings.
+* -text
