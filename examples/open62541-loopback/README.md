@@ -6,7 +6,7 @@ The server exposes an Int32 variable named `the.answer`. The first client reads 
 
 ## Build the client
 
-Start `cmd.exe` in the PortPilot checkout. Use the Windows tools from the [codelab](../../docs/codelab.md) and a checkout with LF line endings for shell scripts. If your SDP, QEMU or PortPilot work directory is elsewhere, set the corresponding variable before running these commands.
+Start `cmd.exe` in the PortPilot checkout. Use the Windows tools from the [codelab](../../docs/codelab.md). The repository's `.gitattributes` keeps the shell scripts in LF in any clone. If your SDP, QEMU or PortPilot work directory is elsewhere, set the corresponding variable before running these commands.
 
 ```bat
 if not defined PORTPILOT_SDP set "PORTPILOT_SDP=C:\qnx800"

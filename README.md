@@ -1,10 +1,12 @@
 # PortPilot
 
-Before an industrial-controller team rolls out an OPC UA library update, it can test the new library on its deployment OS while hardware integration is still pending. In PortPilot's recorded QNX 8.0 x86_64 QEMU run, **open62541 passed 127 of 146 test entries**. The other 18 failed and one timed out. Those results give the team a list to investigate before taking the update to hardware. This run does not show whether the controller meets real-time deadlines or whether OPC UA works across the full deployment network.
-
-The tutorial server also kept a variable's value between two client sessions in an isolated guest. [Run the OPC UA loopback example](examples/open62541-loopback/README.md).
-
 PortPilot is a host tool for cross-building open-source C and C++ libraries and running their own CTest entries on a QNX target. It records the build options, source changes and target verdicts so a second developer can review or replay a port.
+
+When an industrial controller runs QNX for its real-time control loop, its OPC UA, TLS and messaging code still comes from open-source projects. Before the controller team rolls out an OPC UA library update, it can test the new library on its deployment OS while hardware integration is still pending. In PortPilot's recorded QNX 8.0 x86_64 QEMU run, **open62541 passed 127 of 146 test entries**. The other 18 failed and one timed out. Those results give the team a list to investigate before taking the update to hardware.
+
+A second check runs an OPC UA exchange inside one QNX guest with its network adapter disabled. The open62541 tutorial server exposes an Int32 variable, and two client processes connect to it in turn over the loopback address. The first reads 43, writes 71 and reads it back; the second reads 71 and restores 43. Upstream's two read/write suites then pass 23 and 25 checks with no failures or errors. [Run the OPC UA loopback example](examples/open62541-loopback/README.md).
+
+Neither run shows whether the controller meets real-time deadlines or whether OPC UA works across the full deployment network.
 
 **Recorded coverage: 23 ports built for both x86_64 and Arm (aarch64le); 17 ran on x86_64 QEMU. Arm was build-only.**
 
@@ -22,11 +24,11 @@ From the PortPilot checkout, use Python 3.10 or later. This works on macOS and d
 python3 -m portpilot replay osqp --plan
 ```
 
-The plan identifies the [OSQP recipe](ports/osqp/recipe.json) and [saved patch](ports/osqp/osqp.patch), including the upstream ref and the x86_64 build options. Compare it with the [recorded OSQP run](results/target_x86_64_triage_osqp_1.json) and its [serial log](results/serial_x86_64_triage_osqp_1.log). To regenerate the [recorded HTML report](results/report.html) offline, run `python3 -m portpilot report --recorded`.
+The plan identifies the [OSQP recipe](ports/osqp/recipe.json) and [saved patch](ports/osqp/osqp.patch), including the upstream ref and the x86_64 build options. Compare it with the [recorded OSQP run](results/target_x86_64_triage_osqp_1.json) and its [serial log](results/serial_x86_64_triage_osqp_1.log). To regenerate the [recorded HTML report](results/report.html) offline, run `python3 -m portpilot report --recorded`. The other commands need the Windows build host; on any other computer they stop with a message that says so.
 
 ### Build and test on Windows
 
-Install QNX SDP 8.0, QEMU for Windows, Git, CMake 3.21 or later, Ninja and Python 3.10 or later. Put Git, CMake, Ninja and Python on `PATH`. Some other recipes also need a host C compiler or Perl. In an ordinary `cmd.exe` window, go to the PortPilot checkout and set the paths for your installation. Use a dedicated work directory without spaces; PortPilot resets its upstream checkouts and rebuilds its build directories on replay.
+Install QNX SDP 8.0, QEMU for Windows, Git, CMake 3.21 or later, Ninja and Python 3.10 or later. Put Git, CMake, Ninja and Python on `PATH`. Some other recipes also need a host C compiler or Perl. Git for Windows' default `core.autocrlf=true` does not convert line endings in this repository: [`.gitattributes`](.gitattributes) keeps the patches and guest scripts byte for byte. In an ordinary `cmd.exe` window, go to the PortPilot checkout and set the paths for your installation. Use a dedicated work directory without spaces; PortPilot resets its upstream checkouts and rebuilds its build directories on replay.
 
 ```bat
 set "PORTPILOT_SDP=C:\qnx800"
@@ -39,9 +41,9 @@ python -m portpilot test osqp json-c --tag demo
 python -m portpilot report --run demo
 ```
 
-Open `runs/report.html` for this run. Replay builds and installs recipe dependencies first, applies the published patch if there is one, and uses the saved flags for the selected CPU. It never invokes a model or the fix catalogue. The historical recipes name upstream release tags; replay records the resolved commit and verifies it when a recipe includes an expected commit. To build the Arm recipe, add `--cpu aarch64le` to `replay` and omit the target test step.
+Open `runs/report.html` for this run. Replay builds and installs recipe dependencies first, applies the published patch if there is one, and uses the saved flags for the selected CPU. It never invokes a model or the fix catalogue. The historical recipes name upstream release tags; replay records the resolved commit and verifies it when a recipe includes an expected commit. The json-c and open62541 recipes pin the commits their tags resolved to in the 2026-12-02 runs. To build the Arm recipe, add `--cpu aarch64le` to `replay` and omit the target test step.
 
-The [Windows codelab](docs/codelab.md) walks through manually building and running one json-c test, then running the full staged CTest suite with PortPilot. PortPilot can also drive a Windows build host from a separate computer; see [`host.py`](portpilot/host.py) for the worker configuration.
+The [Windows codelab](docs/codelab.md) walks through manually building and running one json-c test, then running the full staged CTest suite with PortPilot. On 2026-12-02 it was run again from a fresh clone of commit `3676e07`: the manual `test1` passed, and each of the 28 staged entries got the same verdict as in the archived run (27 PASS, one FAIL). PortPilot can also drive a Windows build host from a separate computer; see [`host.py`](portpilot/host.py) for the worker configuration.
 
 ## How it works
 

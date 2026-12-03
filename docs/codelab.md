@@ -2,6 +2,8 @@
 
 First build json-c and run one test by hand in QEMU. Then use PortPilot to stage and run json-c's CTest suite on a separate VM image. The manual example follows the recorded Windows run, where `test1` exited with code 0 and its output matched `test1.expected`.
 
+These steps were last run end to end on 2026-12-02, from a fresh clone of PortPilot commit `3676e07` on a Windows host with QNX SDP 8.0 and QEMU. The manual `test1` printed `rc=0 cmp=0` and PASS, and the automated run gave each of json-c's 28 CTest entries the same verdict as the archived run. Later edits to this page added explanations only; its command blocks are the ones that run used.
+
 Install QNX SDP 8.0, QEMU for Windows, Git, CMake 3.21 or later, Ninja and Python 3.10 or later. Put Git, CMake, Ninja and Python on `PATH`. The examples use SDP at `C:\qnx800` and QEMU under `C:\Program Files\qemu`; substitute your installation paths. Start with at least 2 GB free for the manual steps. Allow additional space for PortPilot's second image, test disk and fresh copy of the VM system disk on each target run.
 
 ## Manual: build and run `test1` only
@@ -61,7 +63,7 @@ cmake --build build-x86_64
 ntox86_64-readelf -d build-x86_64\tests\test1 | findstr NEEDED
 ```
 
-The `NEEDED` entries include the json-c soname `libjson-c.so.5`. The test-disk build file below maps that name to the versioned library binary. Check that `build-x86_64\libjson-c.so.5.5.0` is present and non-empty before continuing.
+The `NEEDED` entries include the json-c soname `libjson-c.so.5`. The test-disk build file below maps that name to the versioned library binary. Check that `build-x86_64\libjson-c.so.5.5.0` is present and non-empty before continuing; `dir build-x86_64\libjson-c.so*` lists the library files with their sizes.
 
 ### 4. Build the QEMU system image
 
@@ -138,6 +140,8 @@ The manual VM uses QEMU's TCG accelerator. Run from `vm`:
 findstr /c:"TEST test1" serial.log
 ```
 
+QEMU runs without a window and returns when the hook powers the guest off. If it does not return, the hook never reached `shutdown -f`, for example because the test disk did not mount or `run.sh` could not start. Press Ctrl+C in the window to stop QEMU, then read `serial.log`.
+
 A pass reads `TEST test1 rc=0 cmp=0` followed by `TEST test1 PASS`. A nonzero code fails the exercise. If the lines are missing, examine `serial.log` for an earlier mount, script or loader error. An exited VM alone is not a test verdict.
 
 ### If the first attempt fails
@@ -151,7 +155,7 @@ A pass reads `TEST test1 rc=0 cmp=0` followed by `TEST test1 PASS`. A nonzero co
 
 ## Automated: run the staged CTest suite
 
-Use a PortPilot checkout or extract the repository ZIP. Open `cmd.exe` in the directory that contains PortPilot's `README.md` and `ports` directory. This phase uses its own image and test disk; it does not use `manual-json-c\vm\tests.img`.
+Use a PortPilot checkout or extract the repository ZIP. A clone keeps LF line endings whatever your Git settings, because the repository's `.gitattributes` turns conversion off. Open `cmd.exe` in the directory that contains PortPilot's `README.md` and `ports` directory. This phase uses its own image and test disk; it does not use `manual-json-c\vm\tests.img`.
 
 ```bat
 set "PORTPILOT_SDP=C:\qnx800"
@@ -163,4 +167,4 @@ python -m portpilot test json-c --tag json-c-codelab
 python -m portpilot report --run json-c-codelab
 ```
 
-Replay reads the [json-c recipe](../ports/json-c/recipe.json) and builds it without an AI stage. `test` stages the configured CTest entries that run on the target. It writes `runs/target_x86_64_json-c-codelab.json` and `runs/target/serial_x86_64_json-c-codelab.log`; `report` links them from `runs/report.html`. Review all verdicts, including any unreported entries. The [archived full run (`final2`)](../results/target_x86_64_final2.json) reported 27 PASS and one FAIL out of 28. The single manual `test1` result does not stand in for that suite.
+`vm build` should print `mkqnximage x86_64: ok`. Replay reads the [json-c recipe](../ports/json-c/recipe.json) and builds it without an AI stage; it stops if the tag no longer resolves to the commit the recipe pins, and otherwise prints `[json-c] replay built at aa716cd8d663c976b99b0f30f102ee1d8ef63146 (x86_64)`. `test` stages the configured CTest entries that run on the target, then prints `"finished": true`, the counts and a coverage summary with `"unreported": 0` when every staged entry reported a verdict. It writes `runs/target_x86_64_json-c-codelab.json` and `runs/target/serial_x86_64_json-c-codelab.log`; `report` links them from `runs/report.html`. Review all verdicts, including any unreported entries. The [archived full run (`final2`)](../results/target_x86_64_final2.json) reported 27 PASS and one FAIL out of 28. The failing entry is `test_json_patch` (exit code 1); the 2026-12-02 run failed it with the same exit code. The single manual `test1` result does not stand in for that suite.
