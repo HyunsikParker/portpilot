@@ -20,6 +20,7 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] not in (*COMMANDS, "test"):
         sys.exit(__doc__)
     cmd = sys.argv.pop(1)
+    sys.argv[0] = f"python -m portpilot {cmd}"  # usage and error lines name the command the user typed
     try:
         if cmd == "test":
             sys.argv.insert(1, "run")
