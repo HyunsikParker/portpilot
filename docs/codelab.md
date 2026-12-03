@@ -2,6 +2,8 @@
 
 First build json-c and run one test by hand in QEMU. Then use PortPilot to stage and run json-c's CTest suite on a separate VM image. The manual example follows the recorded Windows run, where `test1` exited with code 0 and its output matched `test1.expected`.
 
+In the manual part you write a CMake toolchain file for `qcc`, cross-build json-c and its tests, build a QEMU system image with `mkqnximage` and a test disk with `mkqnx6fsimg`, boot QNX 8.0 and read the verdict from the serial log. The automated part repeats the build from PortPilot's saved recipe and runs all of json-c's CTest entries on the target.
+
 These steps were last run end to end on 2026-12-02, from a fresh clone of PortPilot commit `3676e07` on a Windows host with QNX SDP 8.0 and QEMU. The manual `test1` printed `rc=0 cmp=0` and PASS, and the automated run gave each of json-c's 28 CTest entries the same verdict as the archived run. Later edits to this page added explanations only; its command blocks are the ones that run used.
 
 Install QNX SDP 8.0, QEMU for Windows, Git, CMake 3.21 or later, Ninja and Python 3.10 or later. Put Git, CMake, Ninja and Python on `PATH`. The examples use SDP at `C:\qnx800` and QEMU under `C:\Program Files\qemu`; substitute your installation paths. Start with at least 2 GB free for the manual steps. Allow additional space for PortPilot's second image, test disk and fresh copy of the VM system disk on each target run.
